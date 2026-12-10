@@ -22,6 +22,12 @@ function levelOf(relpath: string): string {
   return i === -1 ? "" : relpath.slice(0, i);
 }
 
+function isAncestor(a: string, b: string): boolean {
+  if (a === b) return false;
+  if (a === ROOT) return true;
+  return b.startsWith(`${a}/`);
+}
+
 const OPTIONS: { value: FolderOption; label: string }[] = [
   { value: "off", label: "Não sincronizar" },
   { value: "sync-folder", label: "Sync — só esta pasta" },
@@ -156,6 +162,15 @@ export default function FolderBrowser({
   const allNodes: TreeNode[] = Object.values(levels).flat();
   const rootDirs = (levels[""] ?? []).filter((n) => n.relpath !== ROOT && !n.coveredBy);
   const allSelected = rootDirs.length > 0 && rootDirs.every((n) => selected.has(n.relpath));
+
+  // somatório da seleção: só os "topos" (raiz selecionada já contém os filhos)
+  const selectedPaths = [...selected];
+  const topSelected = selectedPaths.filter((p) => !selectedPaths.some((o) => isAncestor(o, p)));
+  const selBytes = topSelected.reduce((acc, p) => acc + (sizes[p]?.bytes ?? 0), 0);
+  const selCount = topSelected.reduce((acc, p) => acc + (sizes[p]?.count ?? 0), 0);
+  const selPending = topSelected.some(
+    (p) => sizes[p] === undefined && (allNodes.find((n) => n.relpath === p)?.remoteExists ?? false),
+  );
 
   function selectAll() {
     setSelected((prev) => {
@@ -444,7 +459,15 @@ export default function FolderBrowser({
               <input type="checkbox" checked={allSelected} onChange={selectAll} className="h-4 w-4 accent-blue-500" />
               Selecionar todas (raiz)
             </label>
-            <span className="text-zinc-500">{selected.size} selecionada(s)</span>
+            <span className="text-zinc-500" title={selected.size > 0 ? `${selCount} objeto(s) no bucket` : undefined}>
+              {selected.size} selecionada(s)
+              {selected.size > 0 && (
+                <span className="ml-2 font-medium text-zinc-300">
+                  · {fmtBytes(selBytes)}
+                  {selPending ? "…" : ""}
+                </span>
+              )}
+            </span>
             {selected.size > 0 && (
               <>
                 <select
