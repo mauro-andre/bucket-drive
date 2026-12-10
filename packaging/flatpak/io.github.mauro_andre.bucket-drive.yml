@@ -5,7 +5,11 @@ sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.node22
   - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.python3
 command: bucket-drive
+
+build-options:
+  append-path: /usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/python3/bin
 
 finish-args:
   # bisync/lsf rodam dentro do sandbox e falam com o S3
@@ -133,7 +137,7 @@ modules:
   - name: bucket-drive
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin
+      append-path: /usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/python3/bin
       env:
         CARGO_HOME: /run/build/bucket-drive/cargo
         npm_config_cache: /run/build/bucket-drive/flatpak-node/npm-cache
