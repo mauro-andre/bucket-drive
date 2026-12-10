@@ -1,0 +1,85 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod commands;
+mod config;
+mod engine;
+mod rclone;
+mod secrets;
+mod tray;
+
+use std::sync::Arc;
+use tauri::Manager;
+
+fn main() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            let cfg = config::load();
+            let engine = engine::Engine::new(app.handle().clone(), cfg);
+
+            tauri::async_runtime::block_on(secrets::init());
+            tray::build(app.handle())?;
+
+            app.manage(Arc::clone(&engine));
+            let eng = Arc::clone(&engine);
+            tauri::async_runtime::spawn(async move {
+                eng.start();
+            });
+
+            // fechar a janela esconde (app vive na tray); sair só pelo menu
+            if let Some(win) = app.get_webview_window("main") {
+                let w = win.clone();
+                win.on_window_event(move |ev| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+                        api.prevent_close();
+                        let _ = w.hide();
+                    }
+                });
+            }
+            Ok(())
+        })
+        .on_menu_event(|app, ev| {
+            let engine = app.state::<Arc<engine::Engine>>();
+            match ev.id().as_ref() {
+                "open" => {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                }
+                "pause" => {
+                    engine.toggle_pause();
+                }
+                "openfolder" => {
+                    let _ = commands::open_local(app.state::<Arc<engine::Engine>>(), None);
+                }
+                "quit" => {
+                    let eng = Arc::clone(&engine);
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        eng.shutdown().await;
+                        handle.exit(0);
+                    });
+                }
+                _ => {}
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_rclone_info,
+            commands::get_config,
+            commands::save_settings,
+            commands::list_buckets,
+            commands::add_bucket,
+            commands::remove_bucket,
+            commands::list_folders,
+            commands::set_folder,
+            commands::sync_now,
+            commands::get_statuses,
+            commands::toggle_pause,
+            commands::open_local,
+        ])
+        .run(tauri::generate_context!())
+        .expect("erro iniciando Bucket Drive");
+}

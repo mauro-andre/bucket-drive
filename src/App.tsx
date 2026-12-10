@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { api } from "./api";
+import type { AppConfig, Bucket, FolderStatus, RcloneInfo } from "./types";
+import BucketForm from "./components/BucketForm";
+import FolderBrowser from "./components/FolderBrowser";
+import SettingsModal from "./components/SettingsModal";
+
+export default function App() {
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [buckets, setBuckets] = useState<Bucket[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [statuses, setStatuses] = useState<Record<string, FolderStatus>>({});
+  const [rclone, setRclone] = useState<RcloneInfo | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+
+  const reload = useCallback(async () => {
+    const [cfg, bs, st, rc] = await Promise.all([
+      api.getConfig(),
+      api.listBuckets(),
+      api.getStatuses(),
+      api.getRcloneInfo(),
+    ]);
+    setConfig(cfg);
+    setBuckets(bs);
+    setRclone(rc);
+    setStatuses(Object.fromEntries(st.map((s) => [s.key, s])));
+    setSelectedId((cur) => cur ?? bs[0]?.id ?? null);
+  }, []);
+
+  useEffect(() => {
+    reload();
+    const un = listen<FolderStatus[]>("statuses", (e) => {
+      setStatuses(Object.fromEntries(e.payload.map((s) => [s.key, s])));
+    });
+    return () => {
+      un.then((f) => f());
+    };
+  }, [reload]);
+
+  const selected = buckets.find((b) => b.id === selectedId) ?? null;
+
+  const global = useMemo(() => {
+    const list = Object.values(statuses);
+    if (list.some((s) => s.state === "error")) return { label: "Erro", cls: "text-red-400" };
+    if (config?.paused) return { label: "Pausado", cls: "text-amber-400" };
+    if (list.some((s) => s.state === "syncing" || s.state === "starting"))
+      return { label: "Sincronizando", cls: "text-blue-400" };
+    return { label: "Idle", cls: "text-emerald-400" };
+  }, [statuses, config?.paused]);
+
+  async function togglePause() {
+    await api.togglePause();
+    setConfig((c) => (c ? { ...c, paused: !c.paused } : c));
+  }
+
+  async function removeBucket(b: Bucket) {
+    if (!window.confirm(`Remover o bucket "${b.name}"? Os processos param; os arquivos locais não são apagados.`))
+      return;
+    await api.removeBucket(b.id);
+    if (selectedId === b.id) setSelectedId(null);
+    reload();
+  }
+
+  return (
+    <div className="flex h-screen flex-col bg-zinc-950 text-zinc-100">
+      <header className="flex items-center justify-between border-b border-zinc-800 px-5 py-3">
+        <div className="flex items-center gap-3">
+          <span className="text-base font-semibold tracking-tight">🪣 Bucket Drive</span>
+          <span className={`text-xs font-medium ${global.cls}`}>● {global.label}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          {rclone && !rclone.found && (
+            <span className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs text-red-400">
+              rclone não encontrado
+            </span>
+          )}
+          {rclone?.found && (
+            <span className="hidden text-xs text-zinc-500 sm:inline" title={rclone.path}>
+              {rclone.version}
+            </span>
+          )}
+          <button
+            onClick={togglePause}
+            className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+          >
+            {config?.paused ? "▶ Retomar" : "⏸ Pausar"}
+          </button>
+          <button
+            onClick={() => setShowSettings(true)}
+            className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+          >
+            ⚙ Configurações
+          </button>
+        </div>
+      </header>
+
+      {rclone && !rclone.found && (
+        <div className="border-b border-red-500/20 bg-red-500/10 px-5 py-2 text-xs text-red-300">
+          Instale o rclone: <code className="rounded bg-zinc-900 px-1.5 py-0.5">sudo -v ; curl https://rclone.org/install.sh | sudo bash</code>
+        </div>
+      )}
+
+      <div className="flex flex-1 overflow-hidden">
+        <aside className="flex w-64 flex-col border-r border-zinc-800 bg-zinc-900/40">
+          <div className="flex-1 overflow-y-auto p-3">
+            <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Buckets</p>
+            {buckets.length === 0 && (
+              <p className="px-2 text-xs text-zinc-600">Nenhum bucket cadastrado ainda.</p>
+            )}
+            {buckets.map((b) => {
+              const errs = Object.values(statuses).filter((s) => s.bucketId === b.id && s.state === "error").length;
+              const active = Object.values(statuses).filter(
+                (s) => s.bucketId === b.id && (s.state === "syncing" || s.state === "mounted"),
+              ).length;
+              return (
+                <div
+                  key={b.id}
+                  onClick={() => setSelectedId(b.id)}
+                  className={`group mb-1 cursor-pointer rounded-lg px-3 py-2 text-sm ${
+                    selectedId === b.id ? "bg-blue-500/15 text-blue-300" : "text-zinc-300 hover:bg-zinc-800/60"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="truncate font-medium">{b.name}</span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeBucket(b);
+                      }}
+                      className="hidden text-zinc-500 hover:text-red-400 group-hover:block"
+                      title="Remover bucket"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <p className="truncate text-xs text-zinc-500">
+                    {b.provider} · {b.bucket}
+                  </p>
+                  <p className="mt-0.5 text-xs text-zinc-500">
+                    {active > 0 && <span className="text-blue-400">{active} ativa(s) </span>}
+                    {errs > 0 && <span className="text-red-400">{errs} erro(s)</span>}
+                    {active === 0 && errs === 0 && "—"}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+          <div className="border-t border-zinc-800 p-3">
+            <button
+              onClick={() => setShowAdd(true)}
+              className="w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-500"
+            >
+              + Adicionar bucket
+            </button>
+          </div>
+        </aside>
+
+        <main className="flex-1 overflow-hidden">
+          {selected ? (
+            <FolderBrowser bucket={selected} statuses={statuses} localRoot={config?.localRoot ?? "~/BucketDrive"} />
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
+              <p className="text-4xl">🪣</p>
+              <p className="max-w-sm text-sm text-zinc-400">
+                Cadastre um bucket S3 para escolher quais pastas sincronizar — sync completo para o que você usa
+                sempre, mount on-demand para o que é grande e raro.
+              </p>
+              <button
+                onClick={() => setShowAdd(true)}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500"
+              >
+                + Adicionar bucket
+              </button>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {showAdd && (
+        <BucketForm
+          onClose={() => setShowAdd(false)}
+          onAdded={(b) => {
+            setShowAdd(false);
+            setSelectedId(b.id);
+            reload();
+          }}
+        />
+      )}
+      {showSettings && config && (
+        <SettingsModal config={config} onClose={() => setShowSettings(false)} onSaved={reload} />
+      )}
+    </div>
+  );
+}

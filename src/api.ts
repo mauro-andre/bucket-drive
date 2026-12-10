@@ -1,0 +1,27 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  AddBucketPayload,
+  AppConfig,
+  Bucket,
+  FolderInfo,
+  FolderMode,
+  FolderStatus,
+  RcloneInfo,
+  SettingsPayload,
+} from "./types";
+
+export const api = {
+  getRcloneInfo: () => invoke<RcloneInfo>("get_rclone_info"),
+  getConfig: () => invoke<AppConfig>("get_config"),
+  saveSettings: (payload: SettingsPayload) => invoke<void>("save_settings", { payload }),
+  listBuckets: () => invoke<Bucket[]>("list_buckets"),
+  addBucket: (payload: AddBucketPayload) => invoke<Bucket>("add_bucket", { payload }),
+  removeBucket: (bucketId: string) => invoke<void>("remove_bucket", { bucketId }),
+  listFolders: (bucketId: string) => invoke<FolderInfo[]>("list_folders", { bucketId }),
+  setFolder: (bucketId: string, folder: string, enabled: boolean, mode: FolderMode) =>
+    invoke<void>("set_folder", { bucketId, folder, enabled, mode }),
+  syncNow: (bucketId: string, folder: string) => invoke<void>("sync_now", { bucketId, folder }),
+  getStatuses: () => invoke<FolderStatus[]>("get_statuses"),
+  togglePause: () => invoke<boolean>("toggle_pause"),
+  openLocal: (bucketId?: string) => invoke<void>("open_local", { bucketId: bucketId ?? null }),
+};

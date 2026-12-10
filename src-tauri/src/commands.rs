@@ -1,0 +1,236 @@
+use crate::config::{self, AppConfig, Bucket, FolderMode, FolderSetting};
+use crate::engine::{key_of, Engine, FolderStatus};
+use crate::{rclone, secrets};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tauri::State;
+
+type Eng<'a> = State<'a, Arc<Engine>>;
+
+fn errstr(e: anyhow::Error) -> String {
+    format!("{e:#}")
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RcloneInfo {
+    pub found: bool,
+    pub path: String,
+    pub version: String,
+}
+
+#[tauri::command]
+pub async fn get_rclone_info(eng: Eng<'_>) -> Result<RcloneInfo, String> {
+    let cfg = eng.cfg_snapshot();
+    match rclone::find_rclone(&cfg.rclone_path) {
+        Some(p) => {
+            let version = rclone::version(&p).await.unwrap_or_default();
+            Ok(RcloneInfo { found: true, path: p.to_string_lossy().into_owned(), version })
+        }
+        None => Ok(RcloneInfo { found: false, path: String::new(), version: String::new() }),
+    }
+}
+
+#[tauri::command]
+pub fn get_config(eng: Eng<'_>) -> AppConfig {
+    eng.cfg_snapshot()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPayload {
+    pub local_root: String,
+    pub poll_interval_secs: u64,
+    pub vfs_cache_max_size: String,
+    pub rclone_path: String,
+}
+
+#[tauri::command]
+pub fn save_settings(eng: Eng<'_>, payload: SettingsPayload) -> Result<(), String> {
+    let root_changed = {
+        let mut cfg = eng.cfg.lock().unwrap();
+        let changed = cfg.local_root != payload.local_root;
+        cfg.local_root = payload.local_root;
+        cfg.poll_interval_secs = payload.poll_interval_secs.max(30);
+        cfg.vfs_cache_max_size = payload.vfs_cache_max_size;
+        cfg.rclone_path = payload.rclone_path;
+        config::save(&cfg).map_err(errstr)?;
+        changed
+    };
+    if root_changed {
+        // workers antigos apontam para o root antigo: derruba todos e reconcilia
+        eng.stop_all_workers();
+    }
+    eng.reconcile();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_buckets(eng: Eng<'_>) -> Vec<Bucket> {
+    eng.cfg_snapshot().buckets
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddBucketPayload {
+    pub name: String,
+    pub provider: String,
+    pub region: String,
+    pub endpoint: String,
+    pub bucket: String,
+    pub access_key: String,
+    pub secret_key: String,
+}
+
+#[tauri::command]
+pub async fn add_bucket(eng: Eng<'_>, payload: AddBucketPayload) -> Result<Bucket, String> {
+    if payload.name.trim().is_empty() || payload.bucket.trim().is_empty() {
+        return Err("nome e bucket são obrigatórios".into());
+    }
+    if payload.access_key.trim().is_empty() || payload.secret_key.trim().is_empty() {
+        return Err("access key e secret key são obrigatórias".into());
+    }
+    let cfg = eng.cfg_snapshot();
+    let rclone = rclone::find_rclone(&cfg.rclone_path)
+        .ok_or_else(|| "rclone não encontrado — instale-o primeiro".to_string())?;
+
+    let bucket = Bucket {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: config::sanitize_name(payload.name.trim()),
+        provider: payload.provider.trim().to_string(),
+        region: payload.region.trim().to_string(),
+        endpoint: payload.endpoint.trim().to_string(),
+        bucket: payload.bucket.trim().to_string(),
+        folders: Default::default(),
+    };
+    let creds = secrets::Credentials {
+        access_key: payload.access_key.trim().to_string(),
+        secret_key: payload.secret_key.trim().to_string(),
+    };
+
+    // testa a conexão listando a raiz antes de salvar
+    rclone::list_dirs(&rclone, &bucket, &creds, "").await.map_err(errstr)?;
+
+    secrets::store(&bucket.id, &creds).await.map_err(errstr)?;
+    {
+        let mut cfg = eng.cfg.lock().unwrap();
+        cfg.buckets.push(bucket.clone());
+        config::save(&cfg).map_err(errstr)?;
+    }
+    Ok(bucket)
+}
+
+#[tauri::command]
+pub async fn remove_bucket(eng: Eng<'_>, bucket_id: String) -> Result<(), String> {
+    {
+        let mut cfg = eng.cfg.lock().unwrap();
+        cfg.buckets.retain(|b| b.id != bucket_id);
+        config::save(&cfg).map_err(errstr)?;
+    }
+    eng.reconcile();
+    let _ = secrets::delete(&bucket_id).await;
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderInfo {
+    pub name: String,
+    pub enabled: bool,
+    pub mode: FolderMode,
+    pub remote_exists: bool,
+    pub status: Option<FolderStatus>,
+}
+
+#[tauri::command]
+pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<Vec<FolderInfo>, String> {
+    let cfg = eng.cfg_snapshot();
+    let bucket = cfg
+        .buckets
+        .iter()
+        .find(|b| b.id == bucket_id)
+        .cloned()
+        .ok_or_else(|| "bucket não encontrado".to_string())?;
+    let rclone = rclone::find_rclone(&cfg.rclone_path)
+        .ok_or_else(|| "rclone não encontrado".to_string())?;
+    let creds = secrets::load(&bucket.id).await.map_err(errstr)?;
+
+    let remote_dirs = rclone::list_dirs(&rclone, &bucket, &creds, "").await.map_err(errstr)?;
+    let statuses = eng.statuses_snapshot();
+
+    let mut names: Vec<String> = remote_dirs.clone();
+    for f in bucket.folders.keys() {
+        if !names.contains(f) {
+            names.push(f.clone());
+        }
+    }
+    names.sort();
+
+    Ok(names
+        .into_iter()
+        .map(|name| {
+            let setting = bucket.folders.get(&name);
+            let key = key_of(&bucket.id, &name);
+            FolderInfo {
+                enabled: setting.map(|s| s.enabled).unwrap_or(false),
+                mode: setting.map(|s| s.mode).unwrap_or(FolderMode::Sync),
+                remote_exists: remote_dirs.contains(&name),
+                name,
+                status: statuses.iter().find(|s| s.key == key).cloned(),
+            }
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub fn set_folder(eng: Eng<'_>, bucket_id: String, folder: String, enabled: bool, mode: FolderMode) -> Result<(), String> {
+    {
+        let mut cfg = eng.cfg.lock().unwrap();
+        let bucket = cfg
+            .buckets
+            .iter_mut()
+            .find(|b| b.id == bucket_id)
+            .ok_or_else(|| "bucket não encontrado".to_string())?;
+        bucket.folders.insert(folder, FolderSetting { enabled, mode });
+        config::save(&cfg).map_err(errstr)?;
+    }
+    eng.reconcile();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sync_now(eng: Eng<'_>, bucket_id: String, folder: String) -> Result<(), String> {
+    eng.sync_now(&key_of(&bucket_id, &folder)).map_err(errstr)
+}
+
+#[tauri::command]
+pub fn get_statuses(eng: Eng<'_>) -> Vec<FolderStatus> {
+    eng.statuses_snapshot()
+}
+
+#[tauri::command]
+pub fn toggle_pause(eng: Eng<'_>) -> bool {
+    eng.toggle_pause()
+}
+
+#[tauri::command]
+pub fn open_local(eng: Eng<'_>, bucket_id: Option<String>) -> Result<(), String> {
+    let cfg = eng.cfg_snapshot();
+    let path = match bucket_id {
+        Some(id) => {
+            let bucket = cfg
+                .buckets
+                .iter()
+                .find(|b| b.id == id)
+                .ok_or_else(|| "bucket não encontrado".to_string())?;
+            config::expand_tilde(&cfg.local_root).join(config::sanitize_name(&bucket.name))
+        }
+        None => config::expand_tilde(&cfg.local_root),
+    };
+    std::fs::create_dir_all(&path).map_err(errstr)?;
+    std::process::Command::new("xdg-open")
+        .arg(&path)
+        .spawn()
+        .map_err(errstr)?;
+    Ok(())
+}
