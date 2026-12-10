@@ -2,7 +2,7 @@
 //! (RCLONE_CONFIG=/dev/null) e recebe o remote por env vars RCLONE_CONFIG_* —
 //! credenciais nunca aparecem em argv nem em disco.
 
-use crate::config::Bucket;
+use crate::config::{Bucket, FolderScope};
 use crate::secrets::Credentials;
 use anyhow::{anyhow, Context, Result};
 use std::path::{Path, PathBuf};
@@ -169,6 +169,10 @@ pub struct BisyncOutcome {
     pub log_tail: String,
 }
 
+/// Filtros do escopo "só esta pasta": diretórios invisíveis dos dois lados,
+/// apenas arquivos diretos do nível. Primeiro match vence.
+const FOLDER_FILTERS: [&str; 6] = ["--filter", "- **/", "--filter", "+ /*", "--filter", "- **"];
+
 /// Roda um bisync (one-shot) para o par local↔remoto.
 pub async fn run_bisync(
     rclone: &Path,
@@ -176,6 +180,7 @@ pub async fn run_bisync(
     creds: &Credentials,
     local: &Path,
     folder: &str,
+    scope: FolderScope,
     resync: Option<ResyncMode>,
     workdir: &Path,
 ) -> Result<BisyncOutcome> {
@@ -191,13 +196,16 @@ pub async fn run_bisync(
         "newer".into(),
         "--conflict-loser".into(),
         "num".into(),
-        "--create-empty-src-dirs".into(),
         "--checkers".into(),
         "8".into(),
         "--transfers".into(),
         "4".into(),
         "-v".into(),
     ];
+    match scope {
+        FolderScope::Folder => args.extend(FOLDER_FILTERS.iter().map(|s| s.to_string())),
+        FolderScope::Subtree => args.push("--create-empty-src-dirs".into()),
+    }
     if let Some(mode) = resync {
         args.push("--resync".into());
         args.push("--resync-mode".into());
@@ -253,6 +261,7 @@ pub async fn spawn_mount(
     creds: &Credentials,
     local: &Path,
     folder: &str,
+    scope: FolderScope,
     vfs_max_size: &str,
     cache_dir: &Path,
     log_file: &Path,
@@ -261,7 +270,7 @@ pub async fn spawn_mount(
     if let Some(p) = log_file.parent() {
         std::fs::create_dir_all(p)?;
     }
-    let mount_args: Vec<String> = vec![
+    let mut mount_args: Vec<String> = vec![
         "mount".into(),
         remote_path(bucket, folder),
         local.to_string_lossy().into_owned(),
@@ -284,6 +293,9 @@ pub async fn spawn_mount(
         "--log-level".into(),
         "INFO".into(),
     ];
+    if scope == FolderScope::Folder {
+        mount_args.extend(FOLDER_FILTERS.iter().map(|s| s.to_string()));
+    }
     let mut cmd = match flatpak_spawn() {
         Some(spawn) => {
             // --env-fd: env vars (incl. credenciais) via FD, nunca em argv.

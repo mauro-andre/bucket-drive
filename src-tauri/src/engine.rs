@@ -6,7 +6,7 @@
 //! - Supressão de feedback: eventos do watcher durante/Logo após um bisync são ignorados.
 //! - Pause afeta apenas os bisync; mounts permanecem montados.
 
-use crate::config::{self, AppConfig, Bucket, FolderMode};
+use crate::config::{self, AppConfig, Bucket, FolderMode, FolderScope};
 use crate::{rclone, secrets, tray};
 use anyhow::Result;
 use notify::Watcher;
@@ -39,6 +39,7 @@ pub struct FolderStatus {
 
 struct Worker {
     mode: FolderMode,
+    scope: FolderScope,
     stop: watch::Sender<bool>,
     trigger: Option<mpsc::Sender<()>>,
 }
@@ -60,7 +61,7 @@ pub struct Engine {
     busy: Arc<Mutex<HashSet<String>>>,
     cooldown: Arc<Mutex<HashMap<String, Instant>>>,
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
-    watch_roots: Arc<Mutex<Vec<(PathBuf, String)>>>,
+    watch_roots: Arc<Mutex<Vec<(PathBuf, String, FolderScope)>>>,
     global_stop: watch::Sender<bool>,
     cycle: Mutex<Option<Cycle>>,
 }
@@ -174,6 +175,33 @@ impl Engine {
         }
     }
 
+    /// Para um worker e espera ele sair (mount desmonta limpo, com flush).
+    pub async fn stop_worker(&self, key: &str) {
+        {
+            let workers = self.workers.lock().unwrap();
+            if let Some(w) = workers.get(key) {
+                let _ = w.stop.send(true);
+            }
+        }
+        for _ in 0..60 {
+            if !self.workers.lock().unwrap().contains_key(key) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    pub async fn stop_bucket_workers_async(&self, bucket_id: &str) {
+        self.stop_bucket_workers(bucket_id);
+        let prefix = format!("{bucket_id}/");
+        for _ in 0..60 {
+            if !self.workers.lock().unwrap().keys().any(|k| k.starts_with(&prefix)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
     pub fn trigger_all_sync(&self) {
         let workers = self.workers.lock().unwrap();
         for w in workers.values() {
@@ -264,7 +292,7 @@ impl Engine {
             cfg.buckets
                 .iter()
                 .flat_map(|b| {
-                    b.folders.iter().filter(|(_, s)| s.enabled).map(move |(f, s)| {
+                    b.folders.iter().map(move |(f, s)| {
                         (key_of(&b.id, f), b.clone(), f.clone(), s.mode)
                     })
                 })
@@ -286,12 +314,15 @@ impl Engine {
     /// Reconcilia processos com a config: start/stop/restart por pasta.
     pub fn reconcile(self: &Arc<Self>) {
         let cfg = self.cfg_snapshot();
-        let mut desired: HashMap<String, (Bucket, String, FolderMode)> = HashMap::new();
+        let mut desired: HashMap<String, (Bucket, String, FolderMode, FolderScope)> = HashMap::new();
         for b in &cfg.buckets {
             for (f, s) in &b.folders {
-                if s.enabled {
-                    desired.insert(key_of(&b.id, f), (b.clone(), f.clone(), s.mode));
+                // defense in depth: nó coberto por ancestral não sobe worker
+                if config::covered_by(&b.folders, f).is_some() {
+                    log::warn!("config: '{f}' coberto por ancestral; ignorando no reconcile");
+                    continue;
                 }
+                desired.insert(key_of(&b.id, f), (b.clone(), f.clone(), s.mode, s.scope));
             }
         }
 
@@ -299,7 +330,10 @@ impl Engine {
             let workers = self.workers.lock().unwrap();
             let mut dropped = Vec::new();
             for (key, w) in workers.iter() {
-                let keep = desired.get(key).map(|(_, _, m)| *m == w.mode).unwrap_or(false);
+                let keep = desired
+                    .get(key)
+                    .map(|(_, _, m, sc)| *m == w.mode && *sc == w.scope)
+                    .unwrap_or(false);
                 if !keep {
                     let _ = w.stop.send(true);
                     dropped.push(key.clone());
@@ -308,11 +342,11 @@ impl Engine {
             self.cycle_drop(dropped.into_iter());
         }
 
-        for (key, (bucket, folder, mode)) in &desired {
+        for (key, (bucket, folder, mode, scope)) in &desired {
             let need_start = {
                 let workers = self.workers.lock().unwrap();
                 match workers.get(key) {
-                    Some(w) => w.mode != *mode, // modo mudou: velho já recebeu stop
+                    Some(w) => w.mode != *mode || w.scope != *scope,
                     None => true,
                 }
             };
@@ -324,32 +358,32 @@ impl Engine {
                 FolderMode::Sync => {
                     let (tx, rx) = mpsc::channel::<()>(8);
                     let eng = Arc::clone(self);
-                    let (b, f, k) = (bucket.clone(), folder.clone(), key.clone());
+                    let (b, f, k, sc) = (bucket.clone(), folder.clone(), key.clone(), *scope);
                     let stop_clone = stop_tx.clone();
                     tauri::async_runtime::spawn(async move {
-                        sync_worker(eng, b, f, k, rx, stop_rx, stop_clone).await;
+                        sync_worker(eng, b, f, k, sc, rx, stop_rx, stop_clone).await;
                     });
-                    Worker { mode: *mode, stop: stop_tx, trigger: Some(tx) }
+                    Worker { mode: *mode, scope: *scope, stop: stop_tx, trigger: Some(tx) }
                 }
                 FolderMode::Mount => {
                     let eng = Arc::clone(self);
-                    let (b, f, k) = (bucket.clone(), folder.clone(), key.clone());
+                    let (b, f, k, sc) = (bucket.clone(), folder.clone(), key.clone(), *scope);
                     let stop_clone = stop_tx.clone();
                     tauri::async_runtime::spawn(async move {
-                        mount_worker(eng, b, f, k, stop_rx, stop_clone).await;
+                        mount_worker(eng, b, f, k, sc, stop_rx, stop_clone).await;
                     });
-                    Worker { mode: *mode, stop: stop_tx, trigger: None }
+                    Worker { mode: *mode, scope: *scope, stop: stop_tx, trigger: None }
                 }
             };
             self.workers.lock().unwrap().insert(key.clone(), worker);
         }
 
-        // status de pastas desabilitadas
+        // status de pastas desativadas
         {
             let mut map = self.statuses.lock().unwrap();
             map.retain(|k, _| desired.contains_key(k));
         }
-        for (key, (bucket, folder, mode)) in &desired {
+        for (key, (bucket, folder, mode, _)) in &desired {
             let has = self.statuses.lock().unwrap().contains_key(key);
             if !has {
                 let state = if self.is_paused() && *mode == FolderMode::Sync { "paused" } else { "idle" };
@@ -361,11 +395,11 @@ impl Engine {
         self.emit_statuses();
     }
 
-    fn update_watches(&self, cfg: &AppConfig, desired: &HashMap<String, (Bucket, String, FolderMode)>) {
-        let roots: Vec<(PathBuf, String)> = desired
+    fn update_watches(&self, cfg: &AppConfig, desired: &HashMap<String, (Bucket, String, FolderMode, FolderScope)>) {
+        let roots: Vec<(PathBuf, String, FolderScope)> = desired
             .iter()
-            .filter(|(_, (_, _, m))| *m == FolderMode::Sync)
-            .map(|(k, (b, f, _))| (config::local_folder(cfg, b, f), k.clone()))
+            .filter(|(_, (_, _, m, _))| *m == FolderMode::Sync)
+            .map(|(k, (b, f, _, sc))| (config::local_folder(cfg, b, f), k.clone(), *sc))
             .collect();
 
         let mut watcher = self.watcher.lock().unwrap();
@@ -374,15 +408,19 @@ impl Engine {
         }
         let w = watcher.as_mut().unwrap();
         let old = std::mem::replace(&mut *self.watch_roots.lock().unwrap(), roots.clone());
-        for (p, _) in &old {
-            if !roots.iter().any(|(np, _)| np == p) {
+        for (p, _, _) in &old {
+            if !roots.iter().any(|(np, _, _)| np == p) {
                 let _ = w.unwatch(p);
             }
         }
-        for (p, _) in &roots {
+        for (p, _, sc) in &roots {
             let _ = std::fs::create_dir_all(p);
-            if !old.iter().any(|(op, _)| op == p) {
-                let _ = w.watch(p, notify::RecursiveMode::Recursive);
+            if !old.iter().any(|(op, _, _)| op == p) {
+                let mode = match sc {
+                    FolderScope::Subtree => notify::RecursiveMode::Recursive,
+                    FolderScope::Folder => notify::RecursiveMode::NonRecursive,
+                };
+                let _ = w.watch(p, mode);
             }
         }
     }
@@ -412,7 +450,12 @@ impl Engine {
                         let Some(eng) = weak.upgrade() else { break };
                         let roots = roots.lock().unwrap();
                         for path in &ev.paths {
-                            if let Some((_, key)) = roots.iter().find(|(root, _)| path.starts_with(root)) {
+                            let hit = roots.iter().find(|(root, _, sc)| match sc {
+                                FolderScope::Subtree => path.starts_with(root),
+                                // "só esta pasta": apenas filhos diretos do nível
+                                FolderScope::Folder => path.parent() == Some(root.as_path()),
+                            });
+                            if let Some((_, key, _)) = hit {
                                 let busy = eng.busy.lock().unwrap().contains(key);
                                 let cooling = eng
                                     .cooldown
@@ -495,6 +538,7 @@ async fn sync_worker(
     bucket: Bucket,
     folder: String,
     key: String,
+    scope: FolderScope,
     mut trigger: mpsc::Receiver<()>,
     mut stop: watch::Receiver<bool>,
     my_stop: watch::Sender<bool>,
@@ -522,7 +566,7 @@ async fn sync_worker(
         eng.set_status(&key, &bucket, &folder, FolderMode::Sync, "syncing", None, None);
 
         let cfg = eng.cfg_snapshot();
-        let result = run_one_bisync(&cfg, &bucket, &folder, &key).await;
+        let result = run_one_bisync(&cfg, &bucket, &folder, &key, scope).await;
 
         eng.busy.lock().unwrap().remove(&key);
         eng.cooldown.lock().unwrap().insert(key.clone(), Instant::now());
@@ -564,7 +608,7 @@ struct BisyncReport {
     baseline: bool,
 }
 
-async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &str) -> Result<BisyncReport> {
+async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &str, scope: FolderScope) -> Result<BisyncReport> {
     let rclone = rclone::find_rclone(&cfg.rclone_path)
         .ok_or_else(|| anyhow::anyhow!("rclone não encontrado (instale ou configure o caminho)"))?;
     let creds = secrets::load(&bucket.id).await?;
@@ -573,7 +617,7 @@ async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &st
     let baselines = config::load_baselines();
     let resync = if baselines.contains_key(key) {
         None
-    } else if config::dir_is_empty(&local) {
+    } else if !config::local_has_files(&local, scope) {
         Some(rclone::ResyncMode::Path2) // remoto vence: baixa o baseline sem risco
     } else {
         Some(rclone::ResyncMode::Newer) // ambos com dados: merge pelo mais recente
@@ -583,7 +627,7 @@ async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &st
     let outcome = {
         let mut attempt = 0;
         loop {
-            let o = rclone::run_bisync(&rclone, bucket, &creds, &local, folder, resync, &workdir).await?;
+            let o = rclone::run_bisync(&rclone, bucket, &creds, &local, folder, scope, resync, &workdir).await?;
             if o.success {
                 break o;
             }
@@ -621,6 +665,7 @@ async fn mount_worker(
     bucket: Bucket,
     folder: String,
     key: String,
+    scope: FolderScope,
     mut stop: watch::Receiver<bool>,
     my_stop: watch::Sender<bool>,
 ) {
@@ -656,12 +701,12 @@ async fn mount_worker(
             }
         };
 
-        let safe_folder = config::path_name(&folder).replace('/', "_");
+        let safe_folder = config::path_name(&folder);
         let cache_dir = config::state_dir().join("vfs-cache").join(&bucket.id).join(&safe_folder);
         let log_file = config::state_dir().join("logs").join(format!("mount-{}-{}.log", bucket.id, safe_folder));
 
         eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "starting", None, None);
-        let mut child = match rclone::spawn_mount(&rclone, &bucket, &creds, &local, &folder, &cfg.vfs_cache_max_size, &cache_dir, &log_file).await {
+        let mut child = match rclone::spawn_mount(&rclone, &bucket, &creds, &local, &folder, scope, &cfg.vfs_cache_max_size, &cache_dir, &log_file).await {
             Ok(c) => c,
             Err(e) => {
                 eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(format!("{e:#}")));

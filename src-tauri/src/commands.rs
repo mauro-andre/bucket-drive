@@ -1,4 +1,4 @@
-use crate::config::{self, AppConfig, Bucket, FolderMode, FolderSetting};
+use crate::config::{self, AppConfig, Bucket, FolderMode, FolderScope, FolderSetting};
 use crate::engine::{key_of, Engine, FolderStatus};
 use crate::{rclone, secrets};
 use serde::{Deserialize, Serialize};
@@ -124,7 +124,7 @@ pub async fn add_bucket(eng: Eng<'_>, payload: AddBucketPayload) -> Result<Bucke
 }
 
 #[tauri::command]
-pub fn set_bucket_local_path(eng: Eng<'_>, bucket_id: String, local_path: String) -> Result<(), String> {
+pub async fn set_bucket_local_path(eng: Eng<'_>, bucket_id: String, local_path: String) -> Result<(), String> {
     {
         let mut cfg = eng.cfg.lock().unwrap();
         let bucket = cfg
@@ -135,9 +135,9 @@ pub fn set_bucket_local_path(eng: Eng<'_>, bucket_id: String, local_path: String
         bucket.local_path = local_path.trim().to_string();
         config::save(&cfg).map_err(errstr)?;
     }
-    // raiz mudou: derruba workers do bucket e invalida baselines
+    // raiz mudou: derruba workers do bucket (espera sair) e invalida baselines
     // (o próximo sync re-estabelece o baseline na nova raiz)
-    eng.stop_bucket_workers(&bucket_id);
+    eng.stop_bucket_workers_async(&bucket_id).await;
     config::clear_baselines(&bucket_id);
     eng.reconcile();
     Ok(())
@@ -157,24 +157,65 @@ pub async fn remove_bucket(eng: Eng<'_>, bucket_id: String) -> Result<(), String
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FolderInfo {
+pub struct TreeNode {
     pub name: String,
-    pub enabled: bool,
-    pub mode: FolderMode,
+    pub relpath: String,
     pub remote_exists: bool,
     pub local_exists: bool,
+    pub setting: Option<FolderSetting>,
     pub status: Option<FolderStatus>,
+    pub covered_by: Option<String>,
+    pub covered_reason: Option<String>,
+    pub has_active_descendants: bool,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListFoldersResponse {
-    pub folders: Vec<FolderInfo>,
-    pub root_files: Vec<String>,
+    pub nodes: Vec<TreeNode>,
+    pub files_count: usize,
+}
+
+fn node_for(
+    bucket: &Bucket,
+    name: String,
+    relpath: String,
+    remote_exists: bool,
+    local_exists: bool,
+    statuses: &[FolderStatus],
+) -> TreeNode {
+    let covered = config::covered_by(&bucket.folders, &relpath);
+    let reason = covered.as_ref().map(|anc| {
+        let s = bucket.folders.get(anc).unwrap();
+        if s.mode == FolderMode::Mount {
+            format!("dentro do mount '{anc}' — nada pode sincronizar dentro de um mount")
+        } else {
+            format!("coberto por '{anc}' (+ subpastas)")
+        }
+    });
+    let key = key_of(&bucket.id, &relpath);
+    let setting = bucket.folders.get(&relpath).cloned();
+    let status = statuses.iter().find(|s| s.key == key).cloned();
+    let has_desc = config::has_active_descendants(&bucket.folders, &relpath);
+    TreeNode {
+        name,
+        relpath,
+        remote_exists,
+        local_exists,
+        setting,
+        status,
+        covered_by: covered,
+        covered_reason: reason,
+        has_active_descendants: has_desc,
+    }
 }
 
 #[tauri::command]
-pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<ListFoldersResponse, String> {
+pub async fn list_folders(eng: Eng<'_>, bucket_id: String, subpath: Option<String>) -> Result<ListFoldersResponse, String> {
+    let sub = subpath.unwrap_or_default();
+    if sub.split('/').any(|p| p == ".." || p == ".") {
+        return Err("caminho inválido".into());
+    }
     let cfg = eng.cfg_snapshot();
     let bucket = cfg
         .buckets
@@ -186,13 +227,16 @@ pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<ListFolders
         .ok_or_else(|| "rclone não encontrado".to_string())?;
     let creds = secrets::load(&bucket.id).await.map_err(errstr)?;
 
-    let remote_dirs = rclone::list_dirs(&rclone, &bucket, &creds, "").await.map_err(errstr)?;
-    let root_files = rclone::list_files(&rclone, &bucket, &creds, "").await.map_err(errstr)?;
+    let remote_dirs = rclone::list_dirs(&rclone, &bucket, &creds, &sub).await.map_err(errstr)?;
+    let files_count = rclone::list_files(&rclone, &bucket, &creds, &sub).await.map_err(errstr)?.len();
     let statuses = eng.statuses_snapshot();
 
-    // diretórios locais da raiz do bucket: pastas criadas localmente também
-    // aparecem no navegador (prontas para serem marcadas)
-    let local_dirs: Vec<String> = std::fs::read_dir(config::bucket_root(&cfg, &bucket))
+    let local_base = if sub.is_empty() {
+        config::bucket_root(&cfg, &bucket)
+    } else {
+        config::bucket_root(&cfg, &bucket).join(&sub)
+    };
+    let local_dirs: Vec<String> = std::fs::read_dir(&local_base)
         .map(|rd| {
             rd.flatten()
                 .filter(|e| e.path().is_dir())
@@ -201,74 +245,162 @@ pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<ListFolders
         })
         .unwrap_or_default();
 
+    // união: remoto ∪ local ∪ config neste nível
     let mut names: Vec<String> = remote_dirs.clone();
-    for f in bucket.folders.keys().chain(local_dirs.iter()) {
-        if f != config::ROOT && !names.contains(f) {
-            names.push(f.clone());
+    for f in bucket.folders.keys() {
+        if config::parent_path(f) == Some(sub.as_str()) && !names.contains(f) {
+            names.push(f.rsplit('/').next().unwrap_or(f).to_string());
+        }
+    }
+    for d in &local_dirs {
+        if !names.contains(d) {
+            names.push(d.clone());
         }
     }
     names.sort();
+    names.dedup();
 
-    let mut folders: Vec<FolderInfo> = names
+    let mut nodes: Vec<TreeNode> = names
         .into_iter()
         .map(|name| {
-            let setting = bucket.folders.get(&name);
-            let key = key_of(&bucket.id, &name);
-            FolderInfo {
-                enabled: setting.map(|s| s.enabled).unwrap_or(false),
-                mode: setting.map(|s| s.mode).unwrap_or(FolderMode::Sync),
-                remote_exists: remote_dirs.contains(&name),
-                local_exists: local_dirs.contains(&name),
-                name,
-                status: statuses.iter().find(|s| s.key == key).cloned(),
-            }
+            let relpath = if sub.is_empty() { name.clone() } else { format!("{sub}/{name}") };
+            let re = remote_dirs.iter().any(|d| *d == name);
+            let le = local_dirs.iter().any(|d| *d == name);
+            node_for(&bucket, name, relpath, re, le, &statuses)
         })
         .collect();
 
-    // entrada especial: raiz do bucket (cobre tudo, inclusive arquivos soltos)
-    let root_setting = bucket.folders.get(config::ROOT);
-    let root_key = key_of(&bucket.id, config::ROOT);
-    folders.insert(
-        0,
-        FolderInfo {
-            name: config::ROOT.to_string(),
-            enabled: root_setting.map(|s| s.enabled).unwrap_or(false),
-            // default mount: evita baixar o bucket inteiro sem querer
-            mode: root_setting.map(|s| s.mode).unwrap_or(FolderMode::Mount),
-            remote_exists: true,
-            local_exists: config::bucket_root(&cfg, &bucket).is_dir(),
-            status: statuses.iter().find(|s| s.key == root_key).cloned(),
-        },
-    );
+    // raiz = nó comum, primeiro da lista no nível 0
+    if sub.is_empty() {
+        let root_key = key_of(&bucket.id, config::ROOT);
+        nodes.insert(
+            0,
+            TreeNode {
+                name: "(raiz)".into(),
+                relpath: config::ROOT.into(),
+                remote_exists: true,
+                local_exists: config::bucket_root(&cfg, &bucket).is_dir(),
+                setting: bucket.folders.get(config::ROOT).cloned(),
+                status: statuses.iter().find(|s| s.key == root_key).cloned(),
+                covered_by: None,
+                covered_reason: None,
+                has_active_descendants: bucket.folders.keys().any(|k| k != config::ROOT),
+            },
+        );
+    }
 
-    Ok(ListFoldersResponse { folders, root_files })
+    Ok(ListFoldersResponse { nodes, files_count })
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetFolderResult {
+    pub deactivated: Vec<String>,
+}
+
+/// option: off | sync-folder | sync-subtree | mount-folder | mount-subtree
 #[tauri::command]
-pub fn set_folder(eng: Eng<'_>, bucket_id: String, folder: String, enabled: bool, mode: FolderMode) -> Result<(), String> {
-    {
+pub async fn set_folder(eng: Eng<'_>, bucket_id: String, relpath: String, option: String) -> Result<SetFolderResult, String> {
+    let new: Option<FolderSetting> = match option.as_str() {
+        "off" => None,
+        "sync-folder" => Some(FolderSetting::new(FolderMode::Sync, FolderScope::Folder)),
+        "sync-subtree" => Some(FolderSetting::new(FolderMode::Sync, FolderScope::Subtree)),
+        "mount-folder" => Some(FolderSetting::new(FolderMode::Mount, FolderScope::Folder)),
+        "mount-subtree" => Some(FolderSetting::new(FolderMode::Mount, FolderScope::Subtree)),
+        _ => return Err("opção inválida".into()),
+    };
+    if relpath.split('/').any(|p| p == "..") {
+        return Err("caminho inválido".into());
+    }
+    let key = key_of(&bucket_id, &relpath);
+
+    let (_old, changed, deactivated, wipe_local) = {
         let mut cfg = eng.cfg.lock().unwrap();
+        let bi = cfg
+            .buckets
+            .iter()
+            .find(|b| b.id == bucket_id)
+            .ok_or_else(|| "bucket não encontrado".to_string())?;
+        let old = bi.folders.get(&relpath).cloned();
+
+        if let Some(ns) = &new {
+            // R1/R4: ancestral ativo cobre/bloqueia
+            if let Some(anc) = config::covered_by(&bi.folders, &relpath) {
+                return Err(format!("'{relpath}' está coberto por '{anc}' — desative o ancestral primeiro"));
+            }
+            // R4: mount não pode ter descendentes ativos
+            if ns.mode == FolderMode::Mount && config::has_active_descendants(&bi.folders, &relpath) {
+                return Err("mount não pode ter pastas ativas dentro — desative os descendentes primeiro".into());
+            }
+            // C1: sync → mount exige pasta local vazia
+            if old.as_ref().map(|o| o.mode == FolderMode::Sync).unwrap_or(false) && ns.mode == FolderMode::Mount {
+                let local = config::local_folder(&cfg, bi, &relpath);
+                if !config::dir_is_empty(&local) {
+                    return Err(format!(
+                        "a pasta local '{}' não está vazia — mount exige pasta vazia. Esvazie-a (os dados estão seguros no bucket) e tente de novo.",
+                        local.display()
+                    ));
+                }
+            }
+        }
+
         let bucket = cfg
             .buckets
             .iter_mut()
             .find(|b| b.id == bucket_id)
             .ok_or_else(|| "bucket não encontrado".to_string())?;
-        let root_enabled = bucket.folders.get(config::ROOT).map(|s| s.enabled).unwrap_or(false);
-        if folder == config::ROOT && enabled {
-            // raiz cobre tudo: desativa pastas individuais (preserva as prefs)
-            for (f, s) in bucket.folders.iter_mut() {
-                if f != config::ROOT {
-                    s.enabled = false;
+
+        // R3: ativar subtree desativa descendentes ativos atomicamente
+        let mut deactivated = Vec::new();
+        if let Some(ns) = &new {
+            if ns.scope == FolderScope::Subtree {
+                for d in config::active_descendants(&bucket.folders, &relpath) {
+                    bucket.folders.remove(&d);
+                    deactivated.push(d);
                 }
             }
-        } else if folder != config::ROOT && enabled && root_enabled {
-            return Err("a raiz do bucket está ativa e já cobre esta pasta — desmarque a raiz primeiro".into());
         }
-        bucket.folders.insert(folder, FolderSetting { enabled, mode });
+
+        let changed = match (&old, &new) {
+            (Some(o), Some(n)) => o.mode != n.mode || o.scope != n.scope,
+            _ => false,
+        };
+        // C2: mount → sync recria a pasta local a partir do bucket
+        let wipe_local = old.as_ref().map(|o| o.mode == FolderMode::Mount).unwrap_or(false)
+            && new.as_ref().map(|n| n.mode == FolderMode::Sync).unwrap_or(false);
+
+        match new {
+            Some(ns) => {
+                bucket.folders.insert(relpath.clone(), ns);
+            }
+            None => {
+                bucket.folders.remove(&relpath);
+            }
+        }
         config::save(&cfg).map_err(errstr)?;
+        (old, changed, deactivated, wipe_local)
+    };
+
+    // restart seguro: espera o worker antigo sair ANTES de subir o novo
+    // (evita dois bisync no mesmo par / corrida de lock)
+    if changed || wipe_local {
+        eng.stop_worker(&key).await;
+    }
+    if wipe_local {
+        let cfg = eng.cfg_snapshot();
+        if let Some(bucket) = cfg.buckets.iter().find(|b| b.id == bucket_id) {
+            let local = config::local_folder(&cfg, bucket, &relpath);
+            if local.exists() {
+                std::fs::remove_dir_all(&local).map_err(|e| e.to_string())?;
+            }
+            std::fs::create_dir_all(&local).map_err(|e| e.to_string())?;
+        }
+    }
+    if changed || wipe_local {
+        config::clear_baseline(&key);
     }
     eng.reconcile();
-    Ok(())
+    Ok(SetFolderResult { deactivated })
 }
 
 #[tauri::command]

@@ -3,10 +3,11 @@ import type {
   AddBucketPayload,
   AppConfig,
   Bucket,
-  FolderMode,
+  FolderOption,
   FolderStatus,
   ListFoldersResponse,
   RcloneInfo,
+  SetFolderResult,
   SettingsPayload,
 } from "./types";
 
@@ -19,9 +20,10 @@ export const api = {
   setBucketLocalPath: (bucketId: string, localPath: string) =>
     invoke<void>("set_bucket_local_path", { bucketId, localPath }),
   removeBucket: (bucketId: string) => invoke<void>("remove_bucket", { bucketId }),
-  listFolders: (bucketId: string) => invoke<ListFoldersResponse>("list_folders", { bucketId }),
-  setFolder: (bucketId: string, folder: string, enabled: boolean, mode: FolderMode) =>
-    invoke<void>("set_folder", { bucketId, folder, enabled, mode }),
+  listFolders: (bucketId: string, subpath: string) =>
+    invoke<ListFoldersResponse>("list_folders", { bucketId, subpath }),
+  setFolder: (bucketId: string, relpath: string, option: FolderOption) =>
+    invoke<SetFolderResult>("set_folder", { bucketId, relpath, option }),
   syncNow: (bucketId: string, folder: string) => invoke<void>("sync_now", { bucketId, folder }),
   getStatuses: () => invoke<FolderStatus[]>("get_statuses"),
   togglePause: () => invoke<boolean>("toggle_pause"),

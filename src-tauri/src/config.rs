@@ -10,10 +10,34 @@ pub enum FolderMode {
     Mount,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FolderScope {
+    /// Só os arquivos diretos deste nível; subpastas invisíveis ao par.
+    Folder,
+    /// Pasta + tudo abaixo.
+    Subtree,
+}
+
+fn default_scope() -> FolderScope {
+    FolderScope::Subtree
+}
+
+/// Presença da entrada no mapa = pasta ativa.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FolderSetting {
-    pub enabled: bool,
+    /// Campo legado (pré-escopo): migrado no load, nunca salvo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
     pub mode: FolderMode,
+    #[serde(default = "default_scope")]
+    pub scope: FolderScope,
+}
+
+impl FolderSetting {
+    pub fn new(mode: FolderMode, scope: FolderScope) -> Self {
+        Self { enabled: None, mode, scope }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +114,18 @@ pub fn expand_tilde(p: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
+/// Pasta especial que representa a raiz inteira do bucket.
+pub const ROOT: &str = ".";
+
+/// Nome seguro para caminhos de estado (workdir/cache/logs).
+pub fn path_name(folder: &str) -> String {
+    if folder == ROOT {
+        "_raiz_".to_string()
+    } else {
+        folder.replace('/', "_")
+    }
+}
+
 /// Raiz local do bucket: pasta escolhida pelo usuário ou <localRoot>/<nome>.
 pub fn bucket_root(cfg: &AppConfig, bucket: &Bucket) -> PathBuf {
     if bucket.local_path.trim().is_empty() {
@@ -99,19 +135,7 @@ pub fn bucket_root(cfg: &AppConfig, bucket: &Bucket) -> PathBuf {
     }
 }
 
-/// Pasta especial que representa a raiz inteira do bucket.
-pub const ROOT: &str = ".";
-
-/// Nome seguro para usar em caminhos de estado (workdir/cache/logs).
-pub fn path_name(folder: &str) -> &str {
-    if folder == ROOT {
-        "_raiz_"
-    } else {
-        folder
-    }
-}
-
-/// Pasta local de um par bucket/pasta: <raiz do bucket>/<folder>
+/// Pasta local de um par bucket/pasta: <raiz do bucket>/<relpath>
 pub fn local_folder(cfg: &AppConfig, bucket: &Bucket, folder: &str) -> PathBuf {
     if folder == ROOT {
         bucket_root(cfg, bucket)
@@ -131,14 +155,81 @@ pub fn sanitize_name(s: &str) -> String {
         .to_string()
 }
 
+// ---------- Regras de cobertura (árvore) ----------
+
+/// Pai de um relpath: "." → None; "a" → Some(""); "a/b" → Some("a").
+pub fn parent_path(p: &str) -> Option<&str> {
+    if p == ROOT {
+        return None;
+    }
+    match p.rfind('/') {
+        Some(i) => Some(&p[..i]),
+        None => Some(""),
+    }
+}
+
+/// `anc` é ancestral estrito de `desc`? (raiz é ancestral de todos)
+pub fn is_ancestor(anc: &str, desc: &str) -> bool {
+    if anc == desc {
+        return false;
+    }
+    if anc == ROOT {
+        return true;
+    }
+    desc.starts_with(&format!("{anc}/"))
+}
+
+/// Ancestral ativo mais próximo que cobre `path`:
+/// scope=subtree (cobre descendentes) ou mode=mount (FUSE: nada ativo dentro).
+pub fn covered_by(folders: &BTreeMap<String, FolderSetting>, path: &str) -> Option<String> {
+    let mut best: Option<String> = None;
+    for (k, s) in folders {
+        if is_ancestor(k, path) && (s.scope == FolderScope::Subtree || s.mode == FolderMode::Mount) {
+            let closer = best.as_ref().map(|b| k.len() > b.len()).unwrap_or(true);
+            if closer {
+                best = Some(k.clone());
+            }
+        }
+    }
+    best
+}
+
+pub fn active_descendants(folders: &BTreeMap<String, FolderSetting>, path: &str) -> Vec<String> {
+    folders.keys().filter(|k| is_ancestor(path, k)).cloned().collect()
+}
+
+pub fn has_active_descendants(folders: &BTreeMap<String, FolderSetting>, path: &str) -> bool {
+    folders.keys().any(|k| is_ancestor(path, k))
+}
+
+/// Há arquivos que o par enxerga? (folder = só arquivos diretos; subtree = qualquer entrada)
+pub fn local_has_files(local: &Path, scope: FolderScope) -> bool {
+    match fs::read_dir(local) {
+        Ok(rd) => rd.flatten().any(|e| match scope {
+            FolderScope::Folder => e.path().is_file(),
+            FolderScope::Subtree => true,
+        }),
+        Err(_) => false,
+    }
+}
+
 pub fn load() -> AppConfig {
-    match fs::read_to_string(config_file()) {
+    let mut cfg: AppConfig = match fs::read_to_string(config_file()) {
         Ok(txt) => serde_json::from_str(&txt).unwrap_or_else(|e| {
             log::error!("config.json inválido ({e}); usando defaults");
             AppConfig::default()
         }),
         Err(_) => AppConfig::default(),
+    };
+    // migração do formato legado {enabled, mode}: enabled=false → remove;
+    // enabled=true/ausente → ativo com scope subtree (semântica preservada)
+    for b in &mut cfg.buckets {
+        b.folders.retain(|_, s| s.enabled != Some(false));
+        for s in b.folders.values_mut() {
+            s.enabled = None;
+        }
     }
+    cfg
 }
 
 pub fn save(cfg: &AppConfig) -> anyhow::Result<()> {
@@ -150,7 +241,7 @@ pub fn save(cfg: &AppConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Baselines do bisync já estabelecidos (chave "<bucketId>/<folder>").
+/// Baselines do bisync já estabelecidos (chave "<bucketId>/<relpath>").
 pub fn load_baselines() -> BTreeMap<String, bool> {
     fs::read_to_string(baselines_file())
         .ok()
@@ -161,6 +252,13 @@ pub fn load_baselines() -> BTreeMap<String, bool> {
 pub fn mark_baseline(key: &str) {
     let mut b = load_baselines();
     b.insert(key.to_string(), true);
+    save_baselines(&b);
+}
+
+/// Invalida o baseline de um par (mudança de escopo/modo/conversão).
+pub fn clear_baseline(key: &str) {
+    let mut b = load_baselines();
+    b.remove(key);
     save_baselines(&b);
 }
 

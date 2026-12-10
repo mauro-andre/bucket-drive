@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import type { Bucket, FolderInfo, FolderMode, FolderStatus, ListFoldersResponse } from "../types";
+import type { Bucket, FolderOption, FolderStatus, TreeNode } from "../types";
+import { optionOf } from "../types";
 import StatusBadge from "./StatusBadge";
 import LocalPathEditor from "./LocalPathEditor";
 
 const ROOT = ".";
+
+const OPTIONS: { value: FolderOption; label: string }[] = [
+  { value: "off", label: "Não sincronizar" },
+  { value: "sync-folder", label: "Sync — só esta pasta" },
+  { value: "sync-subtree", label: "Sync — com subpastas" },
+  { value: "mount-folder", label: "Mount — só esta pasta" },
+  { value: "mount-subtree", label: "Mount — com subpastas" },
+];
 
 function fmtTime(iso: string | null): string {
   if (!iso) return "—";
@@ -23,146 +32,222 @@ export default function FolderBrowser({
   localRoot: string;
   onReload: () => void;
 }) {
-  const [data, setData] = useState<ListFoldersResponse | null>(null);
+  const [levels, setLevels] = useState<Record<string, TreeNode[]>>({});
+  const [filesCount, setFilesCount] = useState<Record<string, number>>({});
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
   const [showPathEditor, setShowPathEditor] = useState(false);
 
   const resolvedRoot = bucket.localPath?.trim() || `${localRoot}/${bucket.name}`;
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  const loadLevel = useCallback(
+    async (subpath: string) => {
+      setLoading((s) => new Set(s).add(subpath));
+      try {
+        const resp = await api.listFolders(bucket.id, subpath);
+        setLevels((prev) => ({ ...prev, [subpath]: resp.nodes }));
+        setFilesCount((prev) => ({ ...prev, [subpath]: resp.filesCount }));
+      } catch (err) {
+        setError(String(err));
+      } finally {
+        setLoading((s) => {
+          const n = new Set(s);
+          n.delete(subpath);
+          return n;
+        });
+      }
+    },
+    [bucket.id],
+  );
+
+  const refresh = useCallback(() => {
+    setError(null);
+    loadLevel("");
+    expanded.forEach((p) => {
+      if (p !== ROOT) loadLevel(p);
+    });
+  }, [loadLevel, expanded]);
+
+  useEffect(() => {
+    setLevels({});
+    setFilesCount({});
+    setExpanded(new Set());
+    setError(null);
+    setToast(null);
+    loadLevel("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bucket.id]);
+
+  function toggle(node: TreeNode) {
+    const path = node.relpath;
+    setExpanded((prev) => {
+      const n = new Set(prev);
+      if (n.has(path)) {
+        n.delete(path);
+      } else {
+        n.add(path);
+        if (path !== ROOT && !levels[path]) loadLevel(path);
+      }
+      return n;
+    });
+  }
+
+  async function changeOption(node: TreeNode, option: FolderOption) {
+    const old = node.setting;
+    const isSubtree = option === "sync-subtree" || option === "mount-subtree";
+    if (option === "sync-subtree" && node.relpath === ROOT) {
+      if (!window.confirm("Sync completo da RAIZ baixa o bucket INTEIRO para a pasta local. Continuar?")) return;
+    }
+    if (isSubtree && node.hasActiveDescendants) {
+      if (!window.confirm("Esta opção cobre as subpastas: as pastas ativas dentro dela serão DESATIVADAS. Continuar?"))
+        return;
+    }
+    if (old?.mode === "mount" && option.startsWith("sync")) {
+      if (
+        !window.confirm(
+          "Converter mount → sync: o mount será desmontado (uploads pendentes sobem) e a pasta local será RECRIADA a partir do bucket (o cache local é apagado). Continuar?",
+        )
+      )
+        return;
+    }
+    setBusy((s) => new Set(s).add(node.relpath));
     setError(null);
     try {
-      setData(await api.listFolders(bucket.id));
+      const res = await api.setFolder(bucket.id, node.relpath, option);
+      if (res.deactivated.length > 0) {
+        setToast(`Desativadas por cobertura: ${res.deactivated.join(", ")}`);
+      }
+      refresh();
     } catch (err) {
       setError(String(err));
     } finally {
-      setLoading(false);
-    }
-  }, [bucket.id]);
-
-  useEffect(() => {
-    setData(null);
-    refresh();
-  }, [refresh]);
-
-  const folders = data?.folders ?? null;
-  const root = folders?.find((f) => f.name === ROOT) ?? null;
-  const others = folders?.filter((f) => f.name !== ROOT) ?? [];
-  const rootEnabled = root?.enabled ?? false;
-
-  async function update(f: FolderInfo, enabled: boolean, mode: FolderMode) {
-    if (f.name === ROOT && enabled) {
-      const ok = window.confirm(
-        f.mode === "sync"
-          ? "Marcar a raiz em SYNC COMPLETO baixa o bucket INTEIRO para a pasta local e desmarca as pastas individuais. Continuar?"
-          : "Marcar a raiz cobre o bucket inteiro (inclusive os arquivos soltos) e desmarca as pastas individuais. Continuar?",
-      );
-      if (!ok) return;
-    }
-    // atualização otimista
-    setData((d) =>
-      d
-        ? {
-            ...d,
-            folders: d.folders.map((x) => {
-              if (x.name === f.name) return { ...x, enabled, mode };
-              if (f.name === ROOT && enabled && x.name !== ROOT) return { ...x, enabled: false };
-              return x;
-            }),
-          }
-        : d,
-    );
-    try {
-      await api.setFolder(bucket.id, f.name, enabled, mode);
-      if (f.name === ROOT && enabled) refresh();
-    } catch (err) {
-      setError(String(err));
-      refresh();
+      setBusy((s) => {
+        const n = new Set(s);
+        n.delete(node.relpath);
+        return n;
+      });
     }
   }
 
-  async function syncNow(name: string) {
+  async function syncNow(relpath: string) {
     try {
-      await api.syncNow(bucket.id, name);
+      await api.syncNow(bucket.id, relpath);
     } catch (err) {
       setError(String(err));
     }
   }
 
-  const statusOf = (f: FolderInfo): FolderStatus | null =>
-    statuses[`${bucket.id}/${f.name}`] ?? f.status;
+  const statusOf = (n: TreeNode): FolderStatus | null => statuses[`${bucket.id}/${n.relpath}`] ?? n.status;
 
-  function row(f: FolderInfo) {
-    const isRoot = f.name === ROOT;
-    const covered = !isRoot && rootEnabled;
-    const st = statusOf(f);
+  function renderRow(node: TreeNode, depth: number) {
+    const isRoot = node.relpath === ROOT;
+    const st = statusOf(node);
+    const covered = node.coveredBy !== null;
+    const isBusy = busy.has(node.relpath);
+    const isOpen = expanded.has(node.relpath);
+    const children = isRoot ? (levels[""] ?? []).filter((n) => n.relpath !== ROOT) : levels[node.relpath];
+
     return (
-      <tr key={f.name} className={`border-t border-zinc-800/60 ${isRoot ? "bg-blue-500/5" : ""}`}>
-        <td className="py-2.5">
-          <input
-            type="checkbox"
-            checked={f.enabled}
-            disabled={covered}
-            onChange={(e) => update(f, e.target.checked, f.mode)}
-            title={covered ? "Coberta pela raiz do bucket (desmarque a raiz para selecionar pastas individuais)" : undefined}
-            className="h-4 w-4 accent-blue-500 disabled:opacity-40"
-          />
-        </td>
-        <td className="py-2.5 pr-2">
-          <span className={f.enabled ? "text-zinc-100" : "text-zinc-500"}>
-            {isRoot ? "🌐 (raiz do bucket — tudo)" : `📁 ${f.name}`}
-          </span>
-          {!isRoot && !f.remoteExists && f.localExists && (
-            <span className="ml-2 text-xs text-blue-400">(só local — será enviada ao marcar)</span>
-          )}
-          {!isRoot && !f.remoteExists && !f.localExists && (
-            <span className="ml-2 text-xs text-amber-500">(só na config — não existe mais)</span>
-          )}
-          {!isRoot && f.remoteExists && !f.localExists && f.enabled && (
-            <span className="ml-2 text-xs text-zinc-600">(só no bucket)</span>
-          )}
-          {covered && <span className="ml-2 text-xs text-zinc-600">coberta pela raiz</span>}
-          {st?.state === "error" && st.lastError && (
-            <p className="mt-1 max-w-md truncate text-xs text-red-400" title={st.lastError}>
-              {st.lastError.split("\n")[0]}
-            </p>
-          )}
-          {st?.detail && st.state !== "error" && <p className="mt-0.5 text-xs text-zinc-500">{st.detail}</p>}
-        </td>
-        <td className="py-2.5 pr-2">
-          <select
-            value={f.mode}
-            disabled={covered}
-            onChange={(e) => update(f, f.enabled, e.target.value as FolderMode)}
-            title="Escolha o modo antes de marcar a caixa para ativar"
-            className={`w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs disabled:opacity-40 ${
-              f.enabled ? "text-zinc-200" : "text-zinc-400"
-            }`}
+      <div key={node.relpath}>
+        <div
+          className={`flex items-center gap-2 border-t border-zinc-800/60 py-2 pr-2 ${isRoot ? "bg-blue-500/5" : ""} ${
+            covered ? "opacity-50" : ""
+          }`}
+          style={{ paddingLeft: 8 + depth * 22 }}
+        >
+          <button
+            onClick={() => toggle(node)}
+            className="w-5 shrink-0 text-zinc-500 hover:text-zinc-200"
+            title={isOpen ? "Recolher" : "Expandir subpastas"}
           >
-            <option value="sync">Sync completo</option>
-            <option value="mount">Mount on-demand</option>
+            {isOpen ? "▾" : "▸"}
+          </button>
+          <div className="min-w-0 flex-1">
+            <span className={node.setting ? "text-zinc-100" : "text-zinc-400"}>
+              {isRoot ? "🌐 (raiz)" : `📁 ${node.name}`}
+            </span>
+            {!isRoot && !node.remoteExists && node.localExists && (
+              <span className="ml-2 text-xs text-blue-400">(só local)</span>
+            )}
+            {!isRoot && !node.remoteExists && !node.localExists && (
+              <span className="ml-2 text-xs text-amber-500">(só na config)</span>
+            )}
+            {covered && (
+              <span className="ml-2 text-xs text-zinc-500" title={node.coveredReason ?? undefined}>
+                {node.coveredReason}
+              </span>
+            )}
+            {st?.state === "error" && st.lastError && (
+              <p className="mt-0.5 max-w-lg truncate text-xs text-red-400" title={st.lastError}>
+                {st.lastError.split("\n")[0]}
+              </p>
+            )}
+            {st?.detail && st.state !== "error" && <p className="mt-0.5 text-xs text-zinc-500">{st.detail}</p>}
+          </div>
+          <select
+            value={optionOf(node.setting)}
+            disabled={covered || isBusy}
+            onChange={(e) => changeOption(node, e.target.value as FolderOption)}
+            title={
+              covered
+                ? node.coveredReason ?? undefined
+                : node.hasActiveDescendants
+                  ? "Opções de mount bloqueadas: há pastas ativas dentro desta"
+                  : "Escolha o que fazer com esta pasta"
+            }
+            className="w-52 shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 disabled:opacity-50"
+          >
+            {OPTIONS.map((o) => (
+              <option
+                key={o.value}
+                value={o.value}
+                disabled={o.value.startsWith("mount") && node.hasActiveDescendants && !covered}
+              >
+                {o.label}
+              </option>
+            ))}
           </select>
-        </td>
-        <td className="py-2.5 pr-2">
-          <StatusBadge status={f.enabled ? st : null} />
-        </td>
-        <td className="py-2.5 pr-2 text-xs text-zinc-500">{fmtTime(st?.lastSync ?? null)}</td>
-        <td className="py-2.5 text-right">
-          {f.enabled && f.mode === "sync" && (
-            <button
-              onClick={() => syncNow(f.name)}
-              disabled={st?.state === "syncing"}
-              className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
-            >
-              Sincronizar
-            </button>
-          )}
-        </td>
-      </tr>
+          <div className="w-32 shrink-0">
+            <StatusBadge status={node.setting ? st : null} />
+          </div>
+          <span className="w-28 shrink-0 text-xs text-zinc-500">{fmtTime(st?.lastSync ?? null)}</span>
+          <div className="w-24 shrink-0 text-right">
+            {node.setting?.mode === "sync" && (
+              <button
+                onClick={() => syncNow(node.relpath)}
+                disabled={st?.state === "syncing" || isBusy}
+                className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
+              >
+                Sincronizar
+              </button>
+            )}
+          </div>
+        </div>
+        {isOpen && (
+          <div>
+            {children === undefined && loading.has(isRoot ? "" : node.relpath) && (
+              <p className="py-1.5 text-xs text-zinc-600" style={{ paddingLeft: 8 + (depth + 1) * 22 + 28 }}>
+                Carregando…
+              </p>
+            )}
+            {children?.map((c) => renderRow(c, depth + 1))}
+            {children?.length === 0 && (
+              <p className="py-1.5 text-xs text-zinc-600" style={{ paddingLeft: 8 + (depth + 1) * 22 + 28 }}>
+                sem subpastas
+              </p>
+            )}
+          </div>
+        )}
+      </div>
     );
   }
+
+  const rootNodes = levels[""];
+  const rootNode = rootNodes?.find((n) => n.relpath === ROOT);
+  const rootFiles = filesCount[""] ?? 0;
 
   return (
     <div className="flex h-full flex-col">
@@ -190,10 +275,9 @@ export default function FolderBrowser({
           </button>
           <button
             onClick={refresh}
-            disabled={loading}
-            className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
+            className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
           >
-            {loading ? "Listando…" : "Atualizar pastas"}
+            Atualizar pastas
           </button>
         </div>
       </div>
@@ -203,45 +287,27 @@ export default function FolderBrowser({
           {error}
         </pre>
       )}
+      {toast && (
+        <div className="mx-6 mt-4 flex items-center justify-between rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs text-blue-300">
+          <span>{toast}</span>
+          <button onClick={() => setToast(null)} className="ml-3 text-blue-400 hover:text-blue-200">
+            ✕
+          </button>
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
-        {folders === null && !error && <p className="text-sm text-zinc-500">Listando pastas do bucket…</p>}
+        {rootNodes === undefined && !error && <p className="text-sm text-zinc-500">Listando pastas do bucket…</p>}
 
-        {data && data.rootFiles.length > 0 && (
-          <details className="mb-4 rounded-lg border border-amber-500/25 bg-amber-500/5 px-4 py-2.5 text-xs">
-            <summary className="cursor-pointer text-amber-400">
-              📄 {data.rootFiles.length} arquivo(s) solto(s) na raiz do bucket — só sincronizam se a raiz estiver
-              marcada (ou mova-os para uma pasta)
-            </summary>
-            <ul className="mt-2 max-h-40 overflow-y-auto pl-4 text-zinc-400">
-              {data.rootFiles.map((f) => (
-                <li key={f} className="list-disc">
-                  {f}
-                </li>
-              ))}
-            </ul>
-          </details>
+        {rootFiles > 0 && (
+          <p className="mb-3 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-400">
+            📄 {rootFiles} arquivo(s) solto(s) na raiz do bucket — para sincronizá-los, configure a 🌐 (raiz) como
+            “Sync — só esta pasta” (ou mova-os para uma pasta).
+          </p>
         )}
 
-        <table className="w-full text-sm">
-          {folders && folders.length > 0 && (
-            <thead>
-              <tr className="text-left text-xs text-zinc-500">
-                <th className="w-10 pb-2">Ativar</th>
-                <th className="pb-2">Pasta</th>
-                <th className="w-44 pb-2">Modo</th>
-                <th className="w-36 pb-2">Status</th>
-                <th className="w-32 pb-2">Última sync</th>
-                <th className="w-28 pb-2" />
-              </tr>
-            </thead>
-          )}
-          <tbody>
-            {root && row(root)}
-            {others.map(row)}
-          </tbody>
-        </table>
-        {folders?.length === 1 && data?.rootFiles.length === 0 && (
+        {rootNode && renderRow(rootNode, 0)}
+        {rootNodes && rootNodes.length === 1 && rootFiles === 0 && (
           <p className="mt-2 text-sm text-zinc-500">Nenhuma pasta encontrada na raiz deste bucket.</p>
         )}
       </div>

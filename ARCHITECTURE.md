@@ -38,7 +38,10 @@
    e `RCLONE_CONFIG=/dev/null` — o config pessoal do rclone (sync hourly da transição)
    nunca é tocado. Fallback: arquivo 0600 se não há Secret Service.
 
-3. **Sync por pasta = `rclone bisync`.** One-shot, disparado por:
+3. **Sync por pasta = `rclone bisync`**, com escopo por nó (`folder` = só arquivos
+   diretos via filtros `- **/` `+ /*` `- **`; `subtree` = recursivo). Árvore navegável
+   com expansão lazy; cobertura geral: ancestral `subtree` ou `mount` bloqueia
+   descendentes. One-shot, disparado por:
    - watcher inotify (`notify`) com debounce de 4s;
    - poll global (padrão 300s, configurável, mínimo 30s);
    - botão "Sincronizar" / catch-up ao iniciar / resume do pause.

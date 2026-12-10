@@ -1,8 +1,9 @@
 export type FolderMode = "sync" | "mount";
+export type FolderScope = "folder" | "subtree";
 
 export interface FolderSetting {
-  enabled: boolean;
   mode: FolderMode;
+  scope: FolderScope;
 }
 
 export interface Bucket {
@@ -36,18 +37,25 @@ export interface FolderStatus {
   detail: string | null;
 }
 
-export interface FolderInfo {
+export interface TreeNode {
   name: string;
-  enabled: boolean;
-  mode: FolderMode;
+  relpath: string;
   remoteExists: boolean;
   localExists: boolean;
+  setting: FolderSetting | null;
   status: FolderStatus | null;
+  coveredBy: string | null;
+  coveredReason: string | null;
+  hasActiveDescendants: boolean;
 }
 
 export interface ListFoldersResponse {
-  folders: FolderInfo[];
-  rootFiles: string[];
+  nodes: TreeNode[];
+  filesCount: number;
+}
+
+export interface SetFolderResult {
+  deactivated: string[];
 }
 
 export interface RcloneInfo {
@@ -72,4 +80,11 @@ export interface SettingsPayload {
   pollIntervalSecs: number;
   vfsCacheMaxSize: string;
   rclonePath: string;
+}
+
+export type FolderOption = "off" | "sync-folder" | "sync-subtree" | "mount-folder" | "mount-subtree";
+
+export function optionOf(setting: FolderSetting | null): FolderOption {
+  if (!setting) return "off";
+  return `${setting.mode}-${setting.scope}` as FolderOption;
 }
