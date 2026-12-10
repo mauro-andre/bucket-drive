@@ -81,6 +81,7 @@ fn main() {
             commands::set_bucket_local_path,
             commands::remove_bucket,
             commands::list_folders,
+            commands::folder_sizes,
             commands::set_folder,
             commands::set_folders_bulk,
             commands::sync_now,

@@ -54,6 +54,12 @@ export interface ListFoldersResponse {
   filesCount: number;
 }
 
+export interface FolderSize {
+  relpath: string;
+  bytes: number;
+  count: number;
+}
+
 export interface SetFolderResult {
   deactivated: string[];
 }

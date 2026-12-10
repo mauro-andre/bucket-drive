@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import type { Bucket, FolderOption, FolderStatus, TreeNode } from "../types";
+import type { Bucket, FolderOption, FolderSize, FolderStatus, TreeNode } from "../types";
 import { optionOf } from "../types";
 import StatusBadge from "./StatusBadge";
 import LocalPathEditor from "./LocalPathEditor";
 
 const ROOT = ".";
+
+type Sort = { key: "name" | "size"; dir: "asc" | "desc" } | null;
+
+function fmtBytes(b: number): string {
+  if (b >= 2 ** 30) return `${(b / 2 ** 30).toFixed(2)} GiB`;
+  if (b >= 2 ** 20) return `${(b / 2 ** 20).toFixed(1)} MiB`;
+  if (b >= 2 ** 10) return `${(b / 2 ** 10).toFixed(0)} KiB`;
+  return `${b} B`;
+}
+
+function levelOf(relpath: string): string {
+  if (relpath === ROOT) return "";
+  const i = relpath.lastIndexOf("/");
+  return i === -1 ? "" : relpath.slice(0, i);
+}
 
 const OPTIONS: { value: FolderOption; label: string }[] = [
   { value: "off", label: "Não sincronizar" },
@@ -34,6 +49,9 @@ export default function FolderBrowser({
 }) {
   const [levels, setLevels] = useState<Record<string, TreeNode[]>>({});
   const [filesCount, setFilesCount] = useState<Record<string, number>>({});
+  const [sizes, setSizes] = useState<Record<string, FolderSize>>({});
+  const [sizesLoading, setSizesLoading] = useState<Set<string>>(new Set());
+  const [sort, setSort] = useState<Sort>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -53,6 +71,19 @@ export default function FolderBrowser({
         const resp = await api.listFolders(bucket.id, subpath);
         setLevels((prev) => ({ ...prev, [subpath]: resp.nodes }));
         setFilesCount((prev) => ({ ...prev, [subpath]: resp.filesCount }));
+        // tamanhos em paralelo, sem bloquear a árvore
+        setSizesLoading((s) => new Set(s).add(subpath));
+        api
+          .folderSizes(bucket.id, subpath)
+          .then((fs) => setSizes((prev) => ({ ...prev, ...Object.fromEntries(fs.map((f) => [f.relpath, f])) })))
+          .catch(() => {})
+          .finally(() =>
+            setSizesLoading((s) => {
+              const n = new Set(s);
+              n.delete(subpath);
+              return n;
+            }),
+          );
       } catch (err) {
         setError(String(err));
       } finally {
@@ -77,6 +108,8 @@ export default function FolderBrowser({
   useEffect(() => {
     setLevels({});
     setFilesCount({});
+    setSizes({});
+    setSort(null);
     setExpanded(new Set());
     setSelected(new Set());
     setError(null);
@@ -84,6 +117,32 @@ export default function FolderBrowser({
     loadLevel("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bucket.id]);
+
+  function cycleSort(key: "name" | "size") {
+    setSort((s) => {
+      if (s?.key !== key) return { key, dir: "asc" };
+      if (s.dir === "asc") return { key, dir: "desc" };
+      return null;
+    });
+  }
+
+  function sortArrow(key: "name" | "size"): string {
+    if (sort?.key !== key) return "↕";
+    return sort.dir === "asc" ? "▲" : "▼";
+  }
+
+  function sortNodes(list: TreeNode[]): TreeNode[] {
+    if (!sort) return list;
+    const arr = [...list];
+    arr.sort((a, b) => {
+      const v =
+        sort.key === "name"
+          ? a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })
+          : (sizes[a.relpath]?.bytes ?? -1) - (sizes[b.relpath]?.bytes ?? -1);
+      return sort.dir === "asc" ? v : -v;
+    });
+    return arr;
+  }
 
   function toggleSelect(relpath: string) {
     setSelected((prev) => {
@@ -211,7 +270,9 @@ export default function FolderBrowser({
     const covered = node.coveredBy !== null;
     const isBusy = busy.has(node.relpath);
     const isOpen = expanded.has(node.relpath);
-    const children = isRoot ? (levels[""] ?? []).filter((n) => n.relpath !== ROOT) : levels[node.relpath];
+    const rawChildren = isRoot ? levels[""]?.filter((n) => n.relpath !== ROOT) : levels[node.relpath];
+    const children = rawChildren ? sortNodes(rawChildren) : undefined;
+    const sz = sizes[node.relpath];
 
     return (
       <div key={node.relpath}>
@@ -281,6 +342,12 @@ export default function FolderBrowser({
               </option>
             ))}
           </select>
+          <div
+            className="w-24 shrink-0 text-right text-xs text-zinc-400"
+            title={sz ? `${sz.count} objeto(s)` : undefined}
+          >
+            {sz ? fmtBytes(sz.bytes) : sizesLoading.has(levelOf(node.relpath)) ? "…" : "—"}
+          </div>
           <div className="w-32 shrink-0">
             <StatusBadge status={node.setting ? st : null} />
           </div>
@@ -410,6 +477,35 @@ export default function FolderBrowser({
             📄 {rootFiles} arquivo(s) solto(s) na raiz do bucket — para sincronizá-los, configure a 🌐 (raiz) como
             “Sync — só esta pasta” (ou mova-os para uma pasta).
           </p>
+        )}
+
+        {rootNodes && (
+          <div
+            className="flex items-center gap-2 border-b border-zinc-700 pb-2 pr-2 text-xs font-semibold text-zinc-400"
+            style={{ paddingLeft: 8 }}
+          >
+            <span className="w-[52px] shrink-0" />
+            <button
+              onClick={() => cycleSort("name")}
+              className="min-w-0 flex-1 text-left hover:text-zinc-100"
+              title="Ordenar por nome: asc → desc → padrão"
+            >
+              Nome{" "}
+              <span className={sort?.key === "name" ? "text-blue-400" : "text-zinc-600"}>{sortArrow("name")}</span>
+            </button>
+            <span className="w-52 shrink-0">Modo</span>
+            <button
+              onClick={() => cycleSort("size")}
+              className="w-24 shrink-0 text-right hover:text-zinc-100"
+              title="Ordenar por tamanho: asc → desc → padrão"
+            >
+              Tamanho{" "}
+              <span className={sort?.key === "size" ? "text-blue-400" : "text-zinc-600"}>{sortArrow("size")}</span>
+            </button>
+            <span className="w-32 shrink-0">Status</span>
+            <span className="w-28 shrink-0">Última sync</span>
+            <span className="w-24 shrink-0" />
+          </div>
         )}
 
         {rootNode && renderRow(rootNode, 0)}

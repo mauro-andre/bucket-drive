@@ -411,6 +411,92 @@ pub async fn set_folder(eng: Eng<'_>, bucket_id: String, relpath: String, option
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct FolderSize {
+    pub relpath: String,
+    pub bytes: u64,
+    pub count: u64,
+}
+
+/// Cache de tamanhos (bucketId/relpath → bytes, count, quando). TTL 5 min.
+static SIZE_CACHE: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, u64, std::time::Instant)>>> =
+    std::sync::Mutex::new(None);
+
+/// Tamanhos das pastas de um nível (e da raiz "." = bucket inteiro quando subpath="").
+/// Carrega em paralelo; a UI renderiza a árvore antes e preenche os tamanhos depois.
+#[tauri::command]
+pub async fn folder_sizes(eng: Eng<'_>, bucket_id: String, subpath: Option<String>) -> Result<Vec<FolderSize>, String> {
+    let sub = subpath.unwrap_or_default();
+    let cfg = eng.cfg_snapshot();
+    let bucket = cfg
+        .buckets
+        .iter()
+        .find(|b| b.id == bucket_id)
+        .cloned()
+        .ok_or_else(|| "bucket não encontrado".to_string())?;
+    let rclone = rclone::find_rclone(&cfg.rclone_path)
+        .ok_or_else(|| "rclone não encontrado".to_string())?;
+    let creds = secrets::load(&bucket.id).await.map_err(errstr)?;
+
+    let remote_dirs = rclone::list_dirs(&rclone, &bucket, &creds, &sub).await.map_err(errstr)?;
+    let mut targets: Vec<String> = remote_dirs
+        .iter()
+        .map(|d| if sub.is_empty() { d.clone() } else { format!("{sub}/{d}") })
+        .collect();
+    for f in bucket.folders.keys() {
+        if config::parent_path(f) == Some(sub.as_str()) && !targets.contains(f) {
+            targets.push(f.clone());
+        }
+    }
+    if sub.is_empty() && !targets.contains(&config::ROOT.to_string()) {
+        targets.push(config::ROOT.to_string());
+    }
+
+    let mut results = Vec::new();
+    let mut pending = Vec::new();
+    {
+        let mut guard = SIZE_CACHE.lock().unwrap();
+        let map = guard.get_or_insert_with(std::collections::HashMap::new);
+        for t in &targets {
+            let ck = format!("{bucket_id}/{t}");
+            match map.get(&ck) {
+                Some((b, c, when)) if when.elapsed() < std::time::Duration::from_secs(300) => {
+                    results.push(FolderSize { relpath: t.clone(), bytes: *b, count: *c });
+                }
+                _ => pending.push(t.clone()),
+            }
+        }
+    }
+
+    let mut set = tokio::task::JoinSet::new();
+    for t in pending {
+        let (rc, b, cr) = (rclone.clone(), bucket.clone(), creds.clone());
+        let ck = format!("{bucket_id}/{t}");
+        set.spawn(async move {
+            match rclone::size(&rc, &b, &cr, &t).await {
+                Ok((bytes, count)) => {
+                    let mut guard = SIZE_CACHE.lock().unwrap();
+                    guard
+                        .get_or_insert_with(std::collections::HashMap::new)
+                        .insert(ck, (bytes, count, std::time::Instant::now()));
+                    Some(FolderSize { relpath: t, bytes, count })
+                }
+                Err(e) => {
+                    log::warn!("size {t}: {e:#}");
+                    None
+                }
+            }
+        });
+    }
+    while let Some(r) = set.join_next().await {
+        if let Ok(Some(fs)) = r {
+            results.push(fs);
+        }
+    }
+    Ok(results)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BulkProblem {
     pub relpath: String,
     pub message: String,

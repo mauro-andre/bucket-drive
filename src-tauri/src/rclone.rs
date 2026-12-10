@@ -142,6 +142,27 @@ pub async fn list_files(
     Ok(files)
 }
 
+/// Tamanho (bytes, objetos) de um caminho do bucket via `rclone size --json`.
+pub async fn size(rclone: &Path, bucket: &Bucket, creds: &Credentials, subpath: &str) -> Result<(u64, u64)> {
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(180),
+        Command::new(rclone)
+            .args(["size", &remote_path(bucket, subpath), "--json"])
+            .envs(env_for(bucket, creds))
+            .output(),
+    )
+    .await
+    .context("timeout rclone size (180s)")??;
+    if !out.status.success() {
+        return Err(anyhow!(
+            "rclone size falhou: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    Ok((v["bytes"].as_u64().unwrap_or(0), v["count"].as_u64().unwrap_or(0)))
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum ResyncMode {
     #[allow(dead_code)] // reservado: local vence (uso futuro)

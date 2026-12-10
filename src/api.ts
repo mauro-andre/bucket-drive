@@ -5,6 +5,7 @@ import type {
   Bucket,
   BulkResult,
   FolderOption,
+  FolderSize,
   FolderStatus,
   ListFoldersResponse,
   RcloneInfo,
@@ -23,6 +24,8 @@ export const api = {
   removeBucket: (bucketId: string) => invoke<void>("remove_bucket", { bucketId }),
   listFolders: (bucketId: string, subpath: string) =>
     invoke<ListFoldersResponse>("list_folders", { bucketId, subpath }),
+  folderSizes: (bucketId: string, subpath: string) =>
+    invoke<FolderSize[]>("folder_sizes", { bucketId, subpath }),
   setFolder: (bucketId: string, relpath: string, option: FolderOption) =>
     invoke<SetFolderResult>("set_folder", { bucketId, relpath, option }),
   setFoldersBulk: (bucketId: string, relpaths: string[], option: FolderOption) =>
