@@ -116,7 +116,7 @@ export default function FolderBrowser({
           {folders && folders.length > 0 && (
             <thead>
               <tr className="text-left text-xs text-zinc-500">
-                <th className="w-10 pb-2">Sync</th>
+                <th className="w-10 pb-2">Ativar</th>
                 <th className="pb-2">Pasta</th>
                 <th className="w-44 pb-2">Modo</th>
                 <th className="w-36 pb-2">Status</th>
@@ -153,9 +153,11 @@ export default function FolderBrowser({
                   <td className="py-2.5 pr-2">
                     <select
                       value={f.mode}
-                      disabled={!f.enabled}
                       onChange={(e) => update(f, f.enabled, e.target.value as FolderMode)}
-                      className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 disabled:opacity-40"
+                      title="Escolha o modo antes de marcar a caixa para ativar"
+                      className={`w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs ${
+                        f.enabled ? "text-zinc-200" : "text-zinc-400"
+                      }`}
                     >
                       <option value="sync">Sync completo</option>
                       <option value="mount">Mount on-demand</option>
