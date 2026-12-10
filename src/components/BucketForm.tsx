@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
+import { useT } from "../i18n";
 import type { AddBucketPayload, Bucket } from "../types";
 
 const PROVIDERS = ["AWS", "Hetzner", "DigitalOcean", "Wasabi", "MinIO", "Other"];
 
 const ENDPOINT_HINTS: Record<string, string> = {
-  AWS: "(vazio — usa o endpoint padrão da AWS)",
+  AWS: "(empty — uses the default AWS endpoint)",
   Hetzner: "https://fsn1.your-objectstorage.com",
   DigitalOcean: "https://nyc3.digitaloceanspaces.com",
   Wasabi: "https://s3.sa-east-1.wasabisys.com",
@@ -21,6 +22,7 @@ export default function BucketForm({
   onClose: () => void;
   onAdded: (b: Bucket) => void;
 }) {
+  const t = useT();
   const [form, setForm] = useState<AddBucketPayload>({
     name: "",
     provider: "AWS",
@@ -62,15 +64,15 @@ export default function BucketForm({
         onClick={(e) => e.stopPropagation()}
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl"
       >
-        <h2 className="mb-4 text-lg font-semibold text-zinc-100">Adicionar bucket S3</h2>
+        <h2 className="mb-4 text-lg font-semibold text-zinc-100">{t("addTitle")}</h2>
 
         <div className="grid grid-cols-2 gap-4">
           <div className="col-span-2">
-            <label className={label}>Nome de exibição</label>
-            <input className={input} value={form.name} onChange={set("name")} placeholder="Meus documentos" required />
+            <label className={label}>{t("displayName")}</label>
+            <input className={input} value={form.name} onChange={set("name")} placeholder="My documents" required />
           </div>
           <div>
-            <label className={label}>Provider</label>
+            <label className={label}>{t("provider")}</label>
             <select className={input} value={form.provider} onChange={set("provider")}>
               {PROVIDERS.map((p) => (
                 <option key={p}>{p}</option>
@@ -78,48 +80,45 @@ export default function BucketForm({
             </select>
           </div>
           <div>
-            <label className={label}>Região</label>
+            <label className={label}>{t("region")}</label>
             <input className={input} value={form.region} onChange={set("region")} placeholder="sa-east-1" />
           </div>
           <div className="col-span-2">
-            <label className={label}>Endpoint</label>
+            <label className={label}>{t("endpoint")}</label>
             <input className={input} value={form.endpoint} onChange={set("endpoint")} placeholder={ENDPOINT_HINTS[form.provider]} />
           </div>
           <div className="col-span-2">
-            <label className={label}>Bucket</label>
+            <label className={label}>{t("bucketName")}</label>
             <input className={input} value={form.bucket} onChange={set("bucket")} placeholder="mauro-documentos" required />
           </div>
           <div className="col-span-2">
-            <label className={label}>Pasta local (raiz deste bucket)</label>
+            <label className={label}>{t("localPath")}</label>
             <div className="flex gap-2">
               <input
                 className={input}
                 value={form.localPath}
                 onChange={set("localPath")}
-                placeholder={`vazio = ~/BucketDrive/${form.name || "<nome>"}`}
+                placeholder={t("localPathEmpty", { name: form.name || "<name>" })}
               />
               <button
                 type="button"
                 onClick={async () => {
-                  const sel = await open({ directory: true, multiple: false, title: "Escolher pasta local do bucket" });
+                  const sel = await open({ directory: true, multiple: false, title: t("localPath") });
                   if (typeof sel === "string") setForm((f) => ({ ...f, localPath: sel }));
                 }}
                 className="shrink-0 rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
               >
-                Escolher…
+                {t("choose")}
               </button>
             </div>
-            <p className="mt-1 text-xs text-zinc-500">
-              Qualquer pasta serve — a estrutura do bucket fica dentro dela. Se já tiver arquivos, o primeiro sync
-              faz merge pelo mais recente.
-            </p>
+            <p className="mt-1 text-xs text-zinc-500">{t("localPathHint")}</p>
           </div>
           <div className="col-span-2">
-            <label className={label}>Access key</label>
+            <label className={label}>{t("accessKey")}</label>
             <input className={input} value={form.accessKey} onChange={set("accessKey")} autoComplete="off" required />
           </div>
           <div className="col-span-2">
-            <label className={label}>Secret key</label>
+            <label className={label}>{t("secretKey")}</label>
             <input
               className={input}
               type="password"
@@ -128,9 +127,7 @@ export default function BucketForm({
               autoComplete="new-password"
               required
             />
-            <p className="mt-1 text-xs text-zinc-500">
-              Guardada no keyring do sistema (KWallet). Nunca vai para logs, argv ou disco em texto claro.
-            </p>
+            <p className="mt-1 text-xs text-zinc-500">{t("keyringHint")}</p>
           </div>
         </div>
 
@@ -142,14 +139,14 @@ export default function BucketForm({
 
         <div className="mt-6 flex justify-end gap-3">
           <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-zinc-400 hover:bg-zinc-800">
-            Cancelar
+            {t("cancel")}
           </button>
           <button
             type="submit"
             disabled={busy}
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
           >
-            {busy ? "Testando conexão…" : "Testar e adicionar"}
+            {busy ? t("testing") : t("testAdd")}
           </button>
         </div>
       </form>

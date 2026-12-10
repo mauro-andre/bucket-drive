@@ -3,6 +3,7 @@
 mod commands;
 mod config;
 mod engine;
+mod i18n;
 mod rclone;
 mod secrets;
 mod tray;
@@ -18,10 +19,11 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let cfg = config::load();
+            let lang = cfg.language.clone();
             let engine = engine::Engine::new(app.handle().clone(), cfg);
 
             tauri::async_runtime::block_on(secrets::init());
-            tray::build(app.handle())?;
+            tray::build(app.handle(), &lang)?;
 
             app.manage(Arc::clone(&engine));
             let eng = Arc::clone(&engine);

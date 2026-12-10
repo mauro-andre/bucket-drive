@@ -68,6 +68,9 @@ pub struct AppConfig {
     /// Caminho do binário rclone; vazio = autodetectar.
     #[serde(default)]
     pub rclone_path: String,
+    /// Idioma da UI; vazio = detectar do SO na primeira execução.
+    #[serde(default)]
+    pub language: String,
     #[serde(default)]
     pub buckets: Vec<Bucket>,
 }
@@ -80,8 +83,24 @@ impl Default for AppConfig {
             vfs_cache_max_size: "10G".into(),
             paused: false,
             rclone_path: String::new(),
+            language: String::new(),
             buckets: vec![],
         }
+    }
+}
+
+/// Detecção do idioma do SO — usada SOMENTE na primeira execução (config sem idioma).
+/// pt-BR → "pt-BR"; qualquer outro → "en".
+pub fn detect_language() -> String {
+    let raw = std::env::var("LC_ALL")
+        .or_else(|_| std::env::var("LC_MESSAGES"))
+        .or_else(|_| std::env::var("LANG"))
+        .unwrap_or_default();
+    let norm = raw.to_lowercase().replace('-', "_");
+    if norm.starts_with("pt_br") {
+        "pt-BR".to_string()
+    } else {
+        "en".to_string()
     }
 }
 
@@ -228,6 +247,11 @@ pub fn load() -> AppConfig {
         for s in b.folders.values_mut() {
             s.enabled = None;
         }
+    }
+    // primeira execução: detecta idioma do SO e persiste (depois só manual)
+    if cfg.language.is_empty() {
+        cfg.language = detect_language();
+        let _ = save(&cfg);
     }
     cfg
 }

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
-import type { AppConfig, Bucket, FolderStatus, RcloneInfo } from "./types";
+import { I18nProvider, useT } from "./i18n";
+import type { AppConfig, Bucket, FolderStatus, Lang, RcloneInfo } from "./types";
 import BucketForm from "./components/BucketForm";
 import FolderBrowser from "./components/FolderBrowser";
 import SettingsModal from "./components/SettingsModal";
 
-export default function App() {
+function Shell({ onLang }: { onLang: (l: Lang) => void }) {
+  const t = useT();
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [buckets, setBuckets] = useState<Bucket[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -27,7 +29,8 @@ export default function App() {
     setRclone(rc);
     setStatuses(Object.fromEntries(st.map((s) => [s.key, s])));
     setSelectedId((cur) => cur ?? bs[0]?.id ?? null);
-  }, []);
+    onLang(cfg.language);
+  }, [onLang]);
 
   useEffect(() => {
     reload();
@@ -43,12 +46,12 @@ export default function App() {
 
   const global = useMemo(() => {
     const list = Object.values(statuses);
-    if (list.some((s) => s.state === "error")) return { label: "Erro", cls: "text-red-400" };
-    if (config?.paused) return { label: "Pausado", cls: "text-amber-400" };
+    if (list.some((s) => s.state === "error")) return { label: t("globalError"), cls: "text-red-400" };
+    if (config?.paused) return { label: t("globalPaused"), cls: "text-amber-400" };
     if (list.some((s) => s.state === "syncing" || s.state === "starting"))
-      return { label: "Sincronizando", cls: "text-blue-400" };
-    return { label: "Idle", cls: "text-emerald-400" };
-  }, [statuses, config?.paused]);
+      return { label: t("globalSyncing"), cls: "text-blue-400" };
+    return { label: t("globalIdle"), cls: "text-emerald-400" };
+  }, [statuses, config?.paused, t]);
 
   async function togglePause() {
     await api.togglePause();
@@ -56,8 +59,7 @@ export default function App() {
   }
 
   async function removeBucket(b: Bucket) {
-    if (!window.confirm(`Remover o bucket "${b.name}"? Os processos param; os arquivos locais não são apagados.`))
-      return;
+    if (!window.confirm(t("removeBucketConfirm", { name: b.name }))) return;
     await api.removeBucket(b.id);
     if (selectedId === b.id) setSelectedId(null);
     reload();
@@ -73,7 +75,7 @@ export default function App() {
         <div className="flex items-center gap-2">
           {rclone && !rclone.found && (
             <span className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1 text-xs text-red-400">
-              rclone não encontrado
+              {t("rcloneMissing")}
             </span>
           )}
           {rclone?.found && (
@@ -85,30 +87,29 @@ export default function App() {
             onClick={togglePause}
             className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
           >
-            {config?.paused ? "▶ Retomar" : "⏸ Pausar"}
+            {config?.paused ? t("resume") : t("pause")}
           </button>
           <button
             onClick={() => setShowSettings(true)}
             className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
           >
-            ⚙ Configurações
+            {t("settings")}
           </button>
         </div>
       </header>
 
       {rclone && !rclone.found && (
         <div className="border-b border-red-500/20 bg-red-500/10 px-5 py-2 text-xs text-red-300">
-          Instale o rclone: <code className="rounded bg-zinc-900 px-1.5 py-0.5">sudo -v ; curl https://rclone.org/install.sh | sudo bash</code>
+          {t("rcloneInstallHint")}{" "}
+          <code className="rounded bg-zinc-900 px-1.5 py-0.5">sudo -v ; curl https://rclone.org/install.sh | sudo bash</code>
         </div>
       )}
 
       <div className="flex flex-1 overflow-hidden">
         <aside className="flex w-64 flex-col border-r border-zinc-800 bg-zinc-900/40">
           <div className="flex-1 overflow-y-auto p-3">
-            <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Buckets</p>
-            {buckets.length === 0 && (
-              <p className="px-2 text-xs text-zinc-600">Nenhum bucket cadastrado ainda.</p>
-            )}
+            <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">{t("buckets")}</p>
+            {buckets.length === 0 && <p className="px-2 text-xs text-zinc-600">{t("noBuckets")}</p>}
             {buckets.map((b) => {
               const errs = Object.values(statuses).filter((s) => s.bucketId === b.id && s.state === "error").length;
               const active = Object.values(statuses).filter(
@@ -130,7 +131,7 @@ export default function App() {
                         removeBucket(b);
                       }}
                       className="hidden text-zinc-500 hover:text-red-400 group-hover:block"
-                      title="Remover bucket"
+                      title={t("removeBucketConfirm", { name: b.name })}
                     >
                       ✕
                     </button>
@@ -139,8 +140,8 @@ export default function App() {
                     {b.provider} · {b.bucket}
                   </p>
                   <p className="mt-0.5 text-xs text-zinc-500">
-                    {active > 0 && <span className="text-blue-400">{active} ativa(s) </span>}
-                    {errs > 0 && <span className="text-red-400">{errs} erro(s)</span>}
+                    {active > 0 && <span className="text-blue-400">{t("activeCount", { n: active })} </span>}
+                    {errs > 0 && <span className="text-red-400">{t("errorCount", { n: errs })}</span>}
                     {active === 0 && errs === 0 && "—"}
                   </p>
                 </div>
@@ -152,7 +153,7 @@ export default function App() {
               onClick={() => setShowAdd(true)}
               className="w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-500"
             >
-              + Adicionar bucket
+              {t("addBucket")}
             </button>
           </div>
         </aside>
@@ -168,15 +169,12 @@ export default function App() {
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
               <p className="text-4xl">🪣</p>
-              <p className="max-w-sm text-sm text-zinc-400">
-                Cadastre um bucket S3 para escolher quais pastas sincronizar — sync completo para o que você usa
-                sempre, mount on-demand para o que é grande e raro.
-              </p>
+              <p className="max-w-sm text-sm text-zinc-400">{t("emptyText")}</p>
               <button
                 onClick={() => setShowAdd(true)}
                 className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500"
               >
-                + Adicionar bucket
+                {t("addBucket")}
               </button>
             </div>
           )}
@@ -197,5 +195,17 @@ export default function App() {
         <SettingsModal config={config} onClose={() => setShowSettings(false)} onSaved={reload} />
       )}
     </div>
+  );
+}
+
+export default function App() {
+  const [lang, setLang] = useState<Lang>("en");
+  useEffect(() => {
+    api.getConfig().then((c) => setLang(c.language));
+  }, []);
+  return (
+    <I18nProvider lang={lang}>
+      <Shell onLang={setLang} />
+    </I18nProvider>
   );
 }

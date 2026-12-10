@@ -1,5 +1,6 @@
 export type FolderMode = "sync" | "mount";
 export type FolderScope = "folder" | "subtree";
+export type Lang = "en" | "pt-BR";
 
 export interface FolderSetting {
   mode: FolderMode;
@@ -23,6 +24,7 @@ export interface AppConfig {
   vfsCacheMaxSize: string;
   paused: boolean;
   rclonePath: string;
+  language: Lang;
   buckets: Bucket[];
 }
 
@@ -97,6 +99,7 @@ export interface SettingsPayload {
   pollIntervalSecs: number;
   vfsCacheMaxSize: string;
   rclonePath: string;
+  language: Lang;
 }
 
 export type FolderOption = "off" | "sync-folder" | "sync-subtree" | "mount-folder" | "mount-subtree";

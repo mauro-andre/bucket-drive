@@ -89,6 +89,10 @@ impl Engine {
         self.cfg.lock().unwrap().clone()
     }
 
+    pub fn lang(&self) -> String {
+        self.cfg.lock().unwrap().language.clone()
+    }
+
     pub fn statuses_snapshot(&self) -> Vec<FolderStatus> {
         self.statuses.lock().unwrap().values().cloned().collect()
     }
@@ -140,7 +144,7 @@ impl Engine {
 
     fn emit_statuses(&self) {
         let _ = self.app.emit("statuses", self.statuses_snapshot());
-        tray::update(&self.app, &self.statuses_snapshot(), self.is_paused());
+        tray::update(&self.app, &self.statuses_snapshot(), self.is_paused(), &self.lang());
     }
 
     pub fn start(self: &Arc<Self>) {
@@ -253,11 +257,12 @@ impl Engine {
             *guard = None;
             drop(guard);
             if changed > 0 || conflicts > 0 {
-                let mut msg = format!("{changed} pasta(s) com mudanças sincronizadas.");
+                let lang = self.lang();
+                let mut msg = crate::i18n::tr(&lang, "notifCycleBody", &[("n", &changed.to_string())]);
                 if conflicts > 0 {
-                    msg.push_str(&format!(" {conflicts} conflito(s) resolvido(s) pelo mais recente."));
+                    msg.push_str(&crate::i18n::tr(&lang, "notifCycleConflicts", &[("n", &conflicts.to_string())]));
                 }
-                self.notify("Bucket Drive — sync concluído", &msg);
+                self.notify(&crate::i18n::tr(&lang, "notifCycleTitle", &[]), &msg);
             }
         }
     }
@@ -583,14 +588,14 @@ async fn sync_worker(
             Ok(rep) => {
                 if rep.baseline {
                     eng.notify(
-                        "Bucket Drive — baseline",
-                        &format!("{}/{}: primeira sincronização concluída.", bucket.name, folder),
+                        &crate::i18n::tr(&eng.lang(), "notifBaselineTitle", &[]),
+                        &crate::i18n::tr(&eng.lang(), "notifBaselineBody", &[("bucket", &bucket.name), ("folder", &folder)]),
                     );
                 }
                 if rep.conflicts {
                     eng.notify(
-                        "Bucket Drive — conflito resolvido",
-                        &format!("{}/{}: conflito resolvido pelo mais recente; perdedor renomeado (.conflictN).", bucket.name, folder),
+                        &crate::i18n::tr(&eng.lang(), "notifConflictTitle", &[]),
+                        &crate::i18n::tr(&eng.lang(), "notifConflictBody", &[("bucket", &bucket.name), ("folder", &folder)]),
                     );
                 }
                 // sucesso com mudanças: só entra no resumo do ciclo (se houver);
@@ -602,7 +607,7 @@ async fn sync_worker(
                 let msg = format!("{e:#}");
                 log::error!("bisync {key}: {msg}");
                 eng.set_status(&key, &bucket, &folder, FolderMode::Sync, "error", None, Some(msg.clone()));
-                eng.notify_error(&key, "Bucket Drive — erro de sync", &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
+                eng.notify_error(&key, &crate::i18n::tr(&eng.lang(), "notifSyncErrTitle", &[]), &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
             }
         }
     }
@@ -618,7 +623,7 @@ struct BisyncReport {
 
 async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &str, scope: FolderScope) -> Result<BisyncReport> {
     let rclone = rclone::find_rclone(&cfg.rclone_path)
-        .ok_or_else(|| anyhow::anyhow!("rclone não encontrado (instale ou configure o caminho)"))?;
+        .ok_or_else(|| anyhow::anyhow!("{}", crate::i18n::tr(&cfg.language, "errRcloneNotFound", &[])))?;
     let creds = secrets::load(&bucket.id).await?;
     let local = config::local_folder(cfg, bucket, folder);
 
@@ -628,8 +633,8 @@ async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &st
     // erro claro e acionável.
     if baselines.contains_key(key) && !local.exists() {
         return Err(anyhow::anyhow!(
-            "pasta local '{}' não existe — renomeada/movida? Atualize o caminho (✎ mudar) ou desative a pasta.",
-            local.display()
+            "{}",
+            crate::i18n::tr(&cfg.language, "errMissingLocal", &[("path", &local.display().to_string())])
         ));
     }
     let resync = if baselines.contains_key(key) {
@@ -658,7 +663,7 @@ async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &st
                     continue;
                 }
             }
-            return Err(anyhow::anyhow!("bisync falhou:\n{}", o.log_tail));
+            return Err(anyhow::anyhow!("{}", crate::i18n::tr(&cfg.language, "errSyncFailed", &[("log", &o.log_tail)])));
         }
     };
     let baseline = resync.is_some();
@@ -666,13 +671,13 @@ async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &st
         config::mark_baseline(key);
     }
     let detail = if baseline {
-        "baseline estabelecido".to_string()
+        crate::i18n::tr(&cfg.language, "detailBaseline", &[])
     } else if outcome.conflicts {
-        "conflitos resolvidos (newer)".to_string()
+        crate::i18n::tr(&cfg.language, "detailConflicts", &[])
     } else if outcome.changed {
-        "sincronizado".to_string()
+        crate::i18n::tr(&cfg.language, "detailSynced", &[])
     } else {
-        "sem mudanças".to_string()
+        crate::i18n::tr(&cfg.language, "detailNoChanges", &[])
     };
     Ok(BisyncReport { detail, changed: outcome.changed, conflicts: outcome.conflicts, baseline })
 }
@@ -697,12 +702,9 @@ async fn mount_worker(
         // pasta local sumiu (renomeada/movida) com raiz do bucket existente:
         // não recria pasta fantasma nem monta duplicado — erro acionável
         if !local.exists() && folder != config::ROOT && config::bucket_root(&cfg, &bucket).exists() {
-            let msg = format!(
-                "pasta local '{}' não existe — renomeada/movida? Atualize o caminho (✎ mudar) ou desative a pasta.",
-                local.display()
-            );
+            let msg = crate::i18n::tr(&cfg.language, "errMissingLocal", &[("path", &local.display().to_string())]);
             eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(msg.clone()));
-            eng.notify_error(&key, "Bucket Drive — erro de mount", &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
+            eng.notify_error(&key, &crate::i18n::tr(&eng.lang(), "notifMountErrTitle", &[]), &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
             break;
         }
 
@@ -710,7 +712,7 @@ async fn mount_worker(
         // (namespace do container e do host) antes de montar
         ensure_unmounted(&local).await;
         if !config::dir_is_empty(&local) {
-            let msg = "pasta local não está vazia — modo mount requer pasta vazia (limpe ou mova os arquivos)".to_string();
+            let msg = crate::i18n::tr(&cfg.language, "errMountNotEmpty", &[("path", &local.display().to_string())]);
             eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(msg));
             break;
         }
@@ -718,7 +720,7 @@ async fn mount_worker(
         let rclone = match rclone::find_rclone(&cfg.rclone_path) {
             Some(p) => p,
             None => {
-                eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some("rclone não encontrado".into()));
+                eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(crate::i18n::tr(&cfg.language, "errRcloneNotFound", &[])));
                 break;
             }
         };
@@ -771,9 +773,9 @@ async fn mount_worker(
                 .map(|l| l.chars().rev().take(1500).collect::<Vec<_>>().into_iter().rev().collect::<String>())
                 .unwrap_or_default();
             cleanup_mount(&mut child, &local).await;
-            let msg = format!("mount não subiu:\n{tail}");
+            let msg = crate::i18n::tr(&cfg.language, "errMountFailed", &[("log", &tail)]);
             eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(msg.clone()));
-            eng.notify_error(&key, "Bucket Drive — erro de mount", &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
+            eng.notify_error(&key, &crate::i18n::tr(&eng.lang(), "notifMountErrTitle", &[]), &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
             // retry com backoff, a menos que stop
             tokio::select! {
                 _ = stop.changed() => { if *stop.borrow() { break; } }
@@ -784,7 +786,7 @@ async fn mount_worker(
         }
 
         backoff = 5;
-        eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "mounted", Some("on-demand (VFS full)".into()), None);
+        eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "mounted", Some(crate::i18n::tr(&cfg.language, "detailMounted", &[])), None);
 
         // vigia o processo até stop ou morte inesperada
         let exited = tokio::select! {
@@ -796,9 +798,9 @@ async fn mount_worker(
             break;
         }
         let code = exited.map(|r| r.map(|s| s.code().unwrap_or(-1)).unwrap_or(-1));
-        let msg = format!("processo rclone mount terminou (código {code:?})");
+        let msg = crate::i18n::tr(&cfg.language, "errMountExited", &[("code", &format!("{code:?}"))]);
         eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(msg.clone()));
-        eng.notify_error(&key, "Bucket Drive — mount caiu", &format!("{}/{}: {msg}; tentando remontar.", bucket.name, folder));
+        eng.notify_error(&key, &crate::i18n::tr(&eng.lang(), "notifMountDownTitle", &[]), &crate::i18n::tr(&eng.lang(), "notifMountDownBody", &[("bucket", &bucket.name), ("folder", &folder), ("msg", &msg)]));
         rclone::fusermount_unmount(&local);
         tokio::select! {
             _ = stop.changed() => { if *stop.borrow() { break; } }

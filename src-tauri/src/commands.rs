@@ -43,6 +43,7 @@ pub struct SettingsPayload {
     pub poll_interval_secs: u64,
     pub vfs_cache_max_size: String,
     pub rclone_path: String,
+    pub language: String,
 }
 
 #[tauri::command]
@@ -54,6 +55,9 @@ pub fn save_settings(eng: Eng<'_>, payload: SettingsPayload) -> Result<(), Strin
         cfg.poll_interval_secs = payload.poll_interval_secs.max(30);
         cfg.vfs_cache_max_size = payload.vfs_cache_max_size;
         cfg.rclone_path = payload.rclone_path;
+        if payload.language == "en" || payload.language == "pt-BR" {
+            cfg.language = payload.language;
+        }
         config::save(&cfg).map_err(errstr)?;
         changed
     };
@@ -87,14 +91,14 @@ pub struct AddBucketPayload {
 #[tauri::command]
 pub async fn add_bucket(eng: Eng<'_>, payload: AddBucketPayload) -> Result<Bucket, String> {
     if payload.name.trim().is_empty() || payload.bucket.trim().is_empty() {
-        return Err("nome e bucket são obrigatórios".into());
+        return Err(crate::i18n::tr(&eng.lang(), "errRequiredFields", &[]));
     }
     if payload.access_key.trim().is_empty() || payload.secret_key.trim().is_empty() {
-        return Err("access key e secret key são obrigatórias".into());
+        return Err(crate::i18n::tr(&eng.lang(), "errRequiredKeys", &[]));
     }
     let cfg = eng.cfg_snapshot();
     let rclone = rclone::find_rclone(&cfg.rclone_path)
-        .ok_or_else(|| "rclone não encontrado — instale-o primeiro".to_string())?;
+        .ok_or_else(|| crate::i18n::tr(&eng.lang(), "errRcloneNotFound", &[]))?;
 
     let bucket = Bucket {
         id: uuid::Uuid::new_v4().to_string(),
@@ -131,7 +135,7 @@ pub async fn set_bucket_local_path(eng: Eng<'_>, bucket_id: String, local_path: 
             .buckets
             .iter_mut()
             .find(|b| b.id == bucket_id)
-            .ok_or_else(|| "bucket não encontrado".to_string())?;
+            .ok_or_else(|| crate::i18n::tr(&eng.lang(), "errBucketNotFound", &[]))?;
         bucket.local_path = local_path.trim().to_string();
         config::save(&cfg).map_err(errstr)?;
     }
@@ -183,14 +187,15 @@ fn node_for(
     remote_exists: bool,
     local_exists: bool,
     statuses: &[FolderStatus],
+    lang: &str,
 ) -> TreeNode {
     let covered = config::covered_by(&bucket.folders, &relpath);
     let reason = covered.as_ref().map(|anc| {
         let s = bucket.folders.get(anc).unwrap();
         if s.mode == FolderMode::Mount {
-            format!("dentro do mount '{anc}' — nada pode sincronizar dentro de um mount")
+            crate::i18n::tr(lang, "coveredMount", &[("anc", anc)])
         } else {
-            format!("coberto por '{anc}' (+ subpastas)")
+            crate::i18n::tr(lang, "coveredSubtree", &[("anc", anc)])
         }
     });
     let key = key_of(&bucket.id, &relpath);
@@ -214,7 +219,7 @@ fn node_for(
 pub async fn list_folders(eng: Eng<'_>, bucket_id: String, subpath: Option<String>) -> Result<ListFoldersResponse, String> {
     let sub = subpath.unwrap_or_default();
     if sub.split('/').any(|p| p == ".." || p == ".") {
-        return Err("caminho inválido".into());
+        return Err(crate::i18n::tr(&eng.lang(), "errInvalidPath", &[]));
     }
     let cfg = eng.cfg_snapshot();
     let bucket = cfg
@@ -222,9 +227,9 @@ pub async fn list_folders(eng: Eng<'_>, bucket_id: String, subpath: Option<Strin
         .iter()
         .find(|b| b.id == bucket_id)
         .cloned()
-        .ok_or_else(|| "bucket não encontrado".to_string())?;
+        .ok_or_else(|| crate::i18n::tr(&eng.lang(), "errBucketNotFound", &[]))?;
     let rclone = rclone::find_rclone(&cfg.rclone_path)
-        .ok_or_else(|| "rclone não encontrado".to_string())?;
+        .ok_or_else(|| crate::i18n::tr(&eng.lang(), "errRcloneNotFound", &[]))?;
     let creds = secrets::load(&bucket.id).await.map_err(errstr)?;
 
     let remote_dirs = rclone::list_dirs(&rclone, &bucket, &creds, &sub).await.map_err(errstr)?;
@@ -266,7 +271,7 @@ pub async fn list_folders(eng: Eng<'_>, bucket_id: String, subpath: Option<Strin
             let relpath = if sub.is_empty() { name.clone() } else { format!("{sub}/{name}") };
             let re = remote_dirs.iter().any(|d| *d == name);
             let le = local_dirs.iter().any(|d| *d == name);
-            node_for(&bucket, name, relpath, re, le, &statuses)
+            node_for(&bucket, name, relpath, re, le, &statuses, &cfg.language)
         })
         .collect();
 
@@ -298,14 +303,14 @@ pub struct SetFolderResult {
     pub deactivated: Vec<String>,
 }
 
-fn parse_option(option: &str) -> Result<Option<FolderSetting>, String> {
+fn parse_option(option: &str, lang: &str) -> Result<Option<FolderSetting>, String> {
     match option {
         "off" => Ok(None),
         "sync-folder" => Ok(Some(FolderSetting::new(FolderMode::Sync, FolderScope::Folder))),
         "sync-subtree" => Ok(Some(FolderSetting::new(FolderMode::Sync, FolderScope::Subtree))),
         "mount-folder" => Ok(Some(FolderSetting::new(FolderMode::Mount, FolderScope::Folder))),
         "mount-subtree" => Ok(Some(FolderSetting::new(FolderMode::Mount, FolderScope::Subtree))),
-        _ => Err("opção inválida".into()),
+        _ => Err(crate::i18n::tr(lang, "errInvalidOption", &[])),
     }
 }
 
@@ -321,18 +326,19 @@ fn apply_one(cfg: &AppConfig, bucket: &mut Bucket, relpath: &str, new: &Option<F
     let old = bucket.folders.get(relpath).cloned();
     if let Some(ns) = new {
         if let Some(anc) = config::covered_by(&bucket.folders, relpath) {
-            return Err(format!("coberto por '{anc}'"));
+            return Err(crate::i18n::tr(&cfg.language, "errCovered", &[("path", relpath), ("anc", &anc)]));
         }
         if ns.mode == FolderMode::Mount && config::has_active_descendants(&bucket.folders, relpath) {
-            return Err("mount não pode ter pastas ativas dentro — desative os descendentes primeiro".into());
+            return Err(crate::i18n::tr(&cfg.language, "errMountNoDesc", &[]));
         }
         // C1: sync → mount exige pasta local vazia
         if old.as_ref().map(|o| o.mode == FolderMode::Sync).unwrap_or(false) && ns.mode == FolderMode::Mount {
             let local = config::local_folder(cfg, bucket, relpath);
             if !config::dir_is_empty(&local) {
-                return Err(format!(
-                    "pasta local '{}' não está vazia — mount exige pasta vazia (os dados estão seguros no bucket)",
-                    local.display()
+                return Err(crate::i18n::tr(
+                    &cfg.language,
+                    "errMountNotEmpty",
+                    &[("path", &local.display().to_string())],
                 ));
             }
         }
@@ -387,9 +393,9 @@ async fn post_apply(eng: &Engine, cfg: &AppConfig, bucket_id: &str, relpath: &st
 /// option: off | sync-folder | sync-subtree | mount-folder | mount-subtree
 #[tauri::command]
 pub async fn set_folder(eng: Eng<'_>, bucket_id: String, relpath: String, option: String) -> Result<SetFolderResult, String> {
-    let new = parse_option(&option)?;
+    let new = parse_option(&option, &eng.lang())?;
     if relpath.split('/').any(|p| p == "..") {
-        return Err("caminho inválido".into());
+        return Err(crate::i18n::tr(&eng.lang(), "errInvalidPath", &[]));
     }
     let turned_off = new.is_none();
     let snapshot = eng.cfg_snapshot();
@@ -399,7 +405,7 @@ pub async fn set_folder(eng: Eng<'_>, bucket_id: String, relpath: String, option
             .buckets
             .iter_mut()
             .find(|b| b.id == bucket_id)
-            .ok_or_else(|| "bucket não encontrado".to_string())?;
+            .ok_or_else(|| crate::i18n::tr(&eng.lang(), "errBucketNotFound", &[]))?;
         let a = apply_one(&snapshot, bucket, &relpath, &new)?;
         config::save(&cfg).map_err(errstr)?;
         a
@@ -432,9 +438,9 @@ pub async fn folder_sizes(eng: Eng<'_>, bucket_id: String, subpath: Option<Strin
         .iter()
         .find(|b| b.id == bucket_id)
         .cloned()
-        .ok_or_else(|| "bucket não encontrado".to_string())?;
+        .ok_or_else(|| crate::i18n::tr(&eng.lang(), "errBucketNotFound", &[]))?;
     let rclone = rclone::find_rclone(&cfg.rclone_path)
-        .ok_or_else(|| "rclone não encontrado".to_string())?;
+        .ok_or_else(|| crate::i18n::tr(&eng.lang(), "errRcloneNotFound", &[]))?;
     let creds = secrets::load(&bucket.id).await.map_err(errstr)?;
 
     let remote_dirs = rclone::list_dirs(&rclone, &bucket, &creds, &sub).await.map_err(errstr)?;
@@ -514,9 +520,9 @@ pub struct BulkResult {
 /// as regras de cobertura decidam conflitos de forma determinística.
 #[tauri::command]
 pub async fn set_folders_bulk(eng: Eng<'_>, bucket_id: String, relpaths: Vec<String>, option: String) -> Result<BulkResult, String> {
-    let new = parse_option(&option)?;
+    let new = parse_option(&option, &eng.lang())?;
     if relpaths.iter().any(|p| p.split('/').any(|x| x == "..")) {
-        return Err("caminho inválido".into());
+        return Err(crate::i18n::tr(&eng.lang(), "errInvalidPath", &[]));
     }
     let turned_off = new.is_none();
     let snapshot = eng.cfg_snapshot();
@@ -538,12 +544,12 @@ pub async fn set_folders_bulk(eng: Eng<'_>, bucket_id: String, relpaths: Vec<Str
             .buckets
             .iter_mut()
             .find(|b| b.id == bucket_id)
-            .ok_or_else(|| "bucket não encontrado".to_string())?;
+            .ok_or_else(|| crate::i18n::tr(&eng.lang(), "errBucketNotFound", &[]))?;
         for p in &paths {
             if covers && paths.iter().any(|other| other != p && config::is_ancestor(other, p)) {
                 problems.push(BulkProblem {
                     relpath: p.clone(),
-                    message: "coberto por outro item da seleção".into(),
+                    message: crate::i18n::tr(&snapshot.language, "bulkCoveredBySel", &[]),
                 });
                 continue;
             }
@@ -589,7 +595,7 @@ pub fn open_local(eng: Eng<'_>, bucket_id: Option<String>) -> Result<(), String>
                 .buckets
                 .iter()
                 .find(|b| b.id == id)
-                .ok_or_else(|| "bucket não encontrado".to_string())?;
+                .ok_or_else(|| crate::i18n::tr(&eng.lang(), "errBucketNotFound", &[]))?;
             config::bucket_root(&cfg, bucket)
         }
         None => config::expand_tilde(&cfg.local_root),
