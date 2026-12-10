@@ -27,9 +27,10 @@ Host imutável: nada de `rpm-ostree`. Toolchain vive no toolbox `bucket-drive` (
 ```bash
 # dependências de build já instaladas dentro do toolbox:
 # webkit2gtk4.1-devel libappindicator-gtk3-devel openssl-devel librsvg2-devel
-# gcc gcc-c++ make pkgconf nodejs npm rust cargo
+# gcc gcc-c++ make pkgconf nodejs npm rust cargo flatpak-builder
 
-# rclone no host (script oficial instala em /usr/local/bin, gravável no ostree):
+# rclone no host (script oficial instala em /usr/local/bin, gravável no ostree;
+# ou extraia o RPM oficial para ~/.local/bin):
 sudo -v ; curl https://rclone.org/install.sh | sudo bash
 
 # dev (roda o app com display/tray reais via toolbox):
@@ -38,6 +39,38 @@ toolbox run -c bucket-drive npm run tauri dev
 ```
 
 O app procura o rclone em: caminho configurado → `$PATH` → `~/.local/bin` → `/usr/local/bin`.
+
+## Uso diário (release + autostart)
+
+```bash
+toolbox run -c bucket-drive cargo build --release --manifest-path src-tauri/Cargo.toml
+```
+
+- Lançador: `~/.local/share/applications/bucket-drive.desktop` (menu do KDE);
+- Autostart no login: `~/.config/autostart/bucket-drive.desktop`;
+- Single-instance: segunda chamada foca a janela existente.
+
+## Flatpak / Flathub
+
+Manifesto em `packaging/flatpak/io.github.mauro-andre.bucket-drive.yml`
+(app-id `io.github.mauro-andre.bucket-drive`, runtime GNOME 49).
+
+```bash
+# fontes offline (gerados uma vez, commitados):
+python3 flatpak-cargo-generator.py src-tauri/Cargo.lock -o packaging/flatpak/cargo-sources.json
+python3 flatpak-node-generator.py npm package-lock.json -o packaging/flatpak/npm-sources.json
+
+# build local:
+flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.mauro-andre.bucket-drive.yml
+flatpak run io.github.mauro-andre.bucket-drive
+```
+
+Permissões e mecanismos: mounts FUSE rodam **no host** via `flatpak-spawn --host`
+(usando o rclone empacotado pelo caminho host-side do `/app` — sem depender de
+rclone instalado na máquina); bisync/lsf rodam dentro do sandbox com o rclone
+empacotado; credenciais via `org.freedesktop.secrets`; tray via SNI.
+Para submissão ao Flathub: pinar `commit` em vez de `branch`, screenshots em
+`docs/screenshots/`, e PR no repo flathub/flathub.
 
 ## Segurança do primeiro sync (bisync --resync)
 

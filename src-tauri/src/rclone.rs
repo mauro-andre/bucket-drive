@@ -262,7 +262,21 @@ pub async fn run_bisync(
 /// Dentro de container (toolbox/flatpak)? Mounts FUSE precisam rodar no host,
 /// senão ficam presos no mount namespace do container (pasta "vazia" no host).
 pub fn in_container() -> bool {
-    Path::new("/run/.containerenv").exists()
+    Path::new("/run/.containerenv").exists() || Path::new("/.flatpak-info").exists()
+}
+
+/// Em Flatpak, o mount roda no host usando o rclone EMPACOTADO (caminho host-side
+/// do /app), sem depender de rclone instalado na máquina.
+pub fn mount_rclone_path(default: &Path) -> PathBuf {
+    if Path::new("/.flatpak-info").exists() {
+        if let Ok(id) = std::env::var("FLATPAK_ID") {
+            let p = PathBuf::from(format!("/var/lib/flatpak/app/{id}/current/active/files/bin/rclone"));
+            if p.is_file() {
+                return p;
+            }
+        }
+    }
+    default.to_path_buf()
 }
 
 fn flatpak_spawn() -> Option<&'static str> {
@@ -352,7 +366,7 @@ pub async fn spawn_mount(
             c.arg("--host")
                 .arg("--watch-bus")
                 .arg(format!("--env-fd={read_fd}"))
-                .arg(rclone.to_string_lossy().into_owned());
+                .arg(mount_rclone_path(rclone).to_string_lossy().into_owned());
             // FD do pipe é herdável (sem CLOEXEC); fecha no pai após o spawn.
             let child = c
                 .args(&mount_args)

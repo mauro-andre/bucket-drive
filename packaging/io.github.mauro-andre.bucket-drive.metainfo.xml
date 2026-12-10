@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.mauro-andre.bucket-drive</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Bucket Drive</name>
+  <summary>Sync local folders with S3 buckets from the system tray</summary>
+  <summary xml:lang="pt_BR">Sincronize pastas locais com buckets S3 a partir da tray</summary>
+  <description>
+    <p>
+      Bucket Drive is a thin Linux tray app that keeps local folders in sync with
+      S3-compatible buckets (AWS, Hetzner, DigitalOcean, MinIO and others), using
+      rclone as the engine. No server, no account, no encryption layer: your files
+      stay readable in the bucket with their normal folder structure.
+    </p>
+    <p xml:lang="pt_BR">
+      Bucket Drive é um app fino de tray para Linux que mantém pastas locais em
+      sincronia com buckets S3-compatible (AWS, Hetzner, DigitalOcean, MinIO e
+      outros), usando o rclone como motor. Sem servidor, sem conta, sem camada de
+      encryption: seus arquivos ficam legíveis no bucket com a estrutura de
+      pastas normal.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Per-folder choice: full bidirectional sync (offline copy) or on-demand mount (files appear instantly, download only when opened, with a bounded VFS cache)</li>
+      <li>Navigable folder tree with per-node scope (this folder only, or with subfolders), bulk actions and size column</li>
+      <li>Near-real-time local watcher plus configurable remote polling</li>
+      <li>Multiple buckets, credentials stored in the system keyring</li>
+      <li>Tray icon with live status, notifications for conflicts and errors</li>
+    </ul>
+    <p xml:lang="pt_BR">Recursos:</p>
+    <ul xml:lang="pt_BR">
+      <li>Escolha por pasta: sync bidirecional completo (cópia offline) ou mount on-demand (arquivos aparecem na hora, baixam só ao abrir, com cache VFS limitado)</li>
+      <li>Árvore de pastas navegável com escopo por nó (só esta pasta, ou com subpastas), ações em lote e coluna de tamanho</li>
+      <li>Watcher local quasi-tempo real mais poll remoto configurável</li>
+      <li>Múltiplos buckets, credenciais no keyring do sistema</li>
+      <li>Ícone de tray com status ao vivo, notificações de conflitos e erros</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.mauro-andre.bucket-drive.desktop</launchable>
+  <url type="homepage">https://github.com/mauro-andre/bucket-drive</url>
+  <url type="bugtracker">https://github.com/mauro-andre/bucket-drive/issues</url>
+  <url type="vcs-browser">https://github.com/mauro-andre/bucket-drive</url>
+  <developer_name>Mauro Andre</developer_name>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-12-10">
+      <description>
+        <p>First public release: tray app, multi-bucket config, folder tree with per-folder sync/mount modes, bulk actions, sizes, EN/pt-BR.</p>
+      </description>
+    </release>
+  </releases>
+  <categories>
+    <category>Utility</category>
+    <category>FileTransfer</category>
+  </categories>
+  <keywords>
+    <keyword>sync</keyword>
+    <keyword>S3</keyword>
+    <keyword>rclone</keyword>
+    <keyword>backup</keyword>
+    <keyword>tray</keyword>
+  </keywords>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/mauro-andre/bucket-drive/main/docs/screenshots/main.png</image>
+      <caption>Folder tree with per-folder sync/mount modes and sizes</caption>
+      <caption xml:lang="pt_BR">Árvore de pastas com modos sync/mount por pasta e tamanhos</caption>
+    </screenshot>
+  </screenshots>
+  <provides>
+    <binary>bucket-drive</binary>
+  </provides>
+</component>

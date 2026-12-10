@@ -1,0 +1,65 @@
+app-id: io.github.mauro-andre.bucket-drive
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.node22
+command: bucket-drive
+
+finish-args:
+  # bisync/lsf rodam dentro do sandbox e falam com o S3
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # pastas sync podem estar em qualquer lugar da home (escolha do usuário)
+  - --filesystem=home
+  # credenciais no keyring do host (KWallet/GNOME Keyring)
+  - --talk-name=org.freedesktop.secrets
+  # mounts FUSE rodam no host via flatpak-spawn --host (namespace do sandbox)
+  - --talk-name=org.freedesktop.Flatpak
+  # notificações e tray (SNI)
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --own-name=org.kde.StatusNotifierItem-*
+  # single-instance plugin
+  - --own-name=io.github.mauro-andre.bucket-drive.*
+
+modules:
+  # rclone: binário oficial upstream (MIT). Compilar Go offline no Flathub exigiria
+  # vendor de ~centenas de módulos; o binário oficial pinado por sha256 é a mesma
+  # artefato que o script oficial de instalação distribui.
+  - name: rclone
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 rclone /app/bin/rclone
+    sources:
+      - type: archive
+        url: https://downloads.rclone.org/v1.73.5/rclone-v1.73.5-linux-amd64.zip
+        sha256: 932cf4b7484de74d82b4875488e0009469fd21f9904673385184520fe11a1bf0
+        strip-components: 1
+
+  - name: bucket-drive
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/node22/bin
+      env:
+        CARGO_HOME: /run/build/bucket-drive/cargo-home
+        npm_config_cache: /run/build/bucket-drive/npm-cache
+    build-commands:
+      - npm ci --offline
+      - npm run build
+      - cargo build --release --offline --manifest-path src-tauri/Cargo.toml
+      - install -Dm755 src-tauri/target/release/bucket-drive /app/bin/bucket-drive
+      - install -Dm644 packaging/io.github.mauro-andre.bucket-drive.desktop /app/share/applications/io.github.mauro-andre.bucket-drive.desktop
+      - install -Dm644 packaging/io.github.mauro-andre.bucket-drive.metainfo.xml /app/share/metainfo/io.github.mauro-andre.bucket-drive.metainfo.xml
+      - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/io.github.mauro-andre.bucket-drive.png
+      - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/io.github.mauro-andre.bucket-drive.png
+      - install -Dm644 src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/io.github.mauro-andre.bucket-drive.png
+    sources:
+      - type: git
+        url: https://github.com/mauro-andre/bucket-drive.git
+        branch: main
+      - cargo-sources.json
+      - npm-sources.json
