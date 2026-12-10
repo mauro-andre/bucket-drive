@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Bucket Drive
+GenericName=S3 folder sync
+GenericName[pt_BR]=Sincronização de pastas S3
+Comment=Sync local folders with S3 buckets via rclone (tray)
+Comment[pt_BR]=Sincroniza pastas locais com buckets S3 via rclone (tray)
+Exec=bucket-drive
+Icon=bucket-drive
+Terminal=false
+Categories=Utility;FileTransfer;
+StartupNotify=false
