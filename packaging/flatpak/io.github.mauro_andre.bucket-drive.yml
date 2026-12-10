@@ -34,6 +34,9 @@ modules:
   # build da fonte, como o Flathub prefere
   - name: dbus-glib
     buildsystem: autotools
+    build-options:
+      cflags: -Wno-error
+      cxxflags: -Wno-error
     config-opts:
       - --disable-tests
       - --disable-gtk-doc
@@ -41,9 +44,15 @@ modules:
       - type: archive
         url: https://dbus.freedesktop.org/releases/dbus-glib/dbus-glib-0.112.tar.gz
         sha256: 7d550dccdfcd286e33895501829ed971eeb65c614e73aadb4a08aeef719b143a
+      - type: shell
+        commands:
+          - sed -i 's/-Werror//g' configure
 
   - name: libdbusmenu
     buildsystem: autotools
+    build-options:
+      cflags: -Wno-error
+      cxxflags: -Wno-error
     config-opts:
       - --with-gtk=3
       - --disable-introspection
@@ -55,9 +64,15 @@ modules:
       - type: archive
         url: https://launchpad.net/libdbusmenu/16.04/16.04.0/+download/libdbusmenu-16.04.0.tar.gz
         sha256: b9cc4a2acd74509435892823607d966d424bd9ad5d0b00938f27240a1bfa878a
+      - type: shell
+        commands:
+          - sed -i 's/-Werror//g' configure
 
   - name: libappindicator
     buildsystem: autotools
+    build-options:
+      cflags: -Wno-error
+      cxxflags: -Wno-error
     config-opts:
       - --with-gtk=3
       - --disable-introspection
@@ -67,6 +82,9 @@ modules:
       - type: archive
         url: https://launchpad.net/libappindicator/12.10/12.10.0/+download/libappindicator-12.10.0.tar.gz
         sha256: d5907c1f98084acf28fd19593cb70672caa0ca1cf82d747ba6f4830d4cc3b49f
+      - type: shell
+        commands:
+          - sed -i 's/-Werror//g' configure
 
   # rclone: binário oficial upstream (MIT). Compilar Go offline no Flathub exigiria
   # vendor de ~centenas de módulos; o binário oficial pinado por sha256 é a mesma
