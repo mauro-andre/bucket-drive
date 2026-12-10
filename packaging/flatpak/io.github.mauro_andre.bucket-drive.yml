@@ -1,6 +1,6 @@
 app-id: io.github.mauro_andre.bucket-drive
 runtime: org.gnome.Platform
-runtime-version: '49'
+runtime-version: '50'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.node22
@@ -23,7 +23,9 @@ finish-args:
   # notificações e tray (SNI)
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.kde.StatusNotifierWatcher
-  - --own-name=org.kde.StatusNotifierItem-*
+  # tray SNI: o nome do item inclui PID (org.kde.StatusNotifierItem-<pid>-<id>);
+  # wildcard de segmento inteiro é o único válido em --own-name
+  - --own-name=org.kde.*
   # single-instance plugin
   - --own-name=io.github.mauro_andre.bucket-drive.*
 

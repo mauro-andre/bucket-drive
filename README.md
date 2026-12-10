@@ -53,7 +53,7 @@ toolbox run -c bucket-drive cargo build --release --manifest-path src-tauri/Carg
 ## Flatpak / Flathub
 
 Manifesto em `packaging/flatpak/io.github.mauro_andre.bucket-drive.yml`
-(app-id `io.github.mauro_andre.bucket-drive`, runtime GNOME 49).
+(app-id `io.github.mauro_andre.bucket-drive`, runtime GNOME 50).
 
 ```bash
 # fontes offline (gerados uma vez, commitados):
