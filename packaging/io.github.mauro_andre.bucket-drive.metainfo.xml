@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.mauro-andre.bucket-drive</id>
+  <id>io.github.mauro_andre.bucket-drive</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <name>Bucket Drive</name>
@@ -37,7 +37,7 @@
       <li>Ícone de tray com status ao vivo, notificações de conflitos e erros</li>
     </ul>
   </description>
-  <launchable type="desktop-id">io.github.mauro-andre.bucket-drive.desktop</launchable>
+  <launchable type="desktop-id">io.github.mauro_andre.bucket-drive.desktop</launchable>
   <url type="homepage">https://github.com/mauro-andre/bucket-drive</url>
   <url type="bugtracker">https://github.com/mauro-andre/bucket-drive/issues</url>
   <url type="vcs-browser">https://github.com/mauro-andre/bucket-drive</url>
@@ -66,6 +66,11 @@
       <image>https://raw.githubusercontent.com/mauro-andre/bucket-drive/main/docs/screenshots/main.png</image>
       <caption>Folder tree with per-folder sync/mount modes and sizes</caption>
       <caption xml:lang="pt_BR">Árvore de pastas com modos sync/mount por pasta e tamanhos</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/mauro-andre/bucket-drive/main/docs/screenshots/bulk.png</image>
+      <caption>Bulk selection with total size of the selected folders</caption>
+      <caption xml:lang="pt_BR">Seleção em lote com somatório de tamanho das pastas selecionadas</caption>
     </screenshot>
   </screenshots>
   <provides>

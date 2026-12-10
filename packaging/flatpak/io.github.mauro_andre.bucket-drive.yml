@@ -1,9 +1,10 @@
-app-id: io.github.mauro-andre.bucket-drive
+app-id: io.github.mauro_andre.bucket-drive
 runtime: org.gnome.Platform
 runtime-version: '49'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.node22
+  - org.freedesktop.Sdk.Extension.rust-stable
 command: bucket-drive
 
 finish-args:
@@ -24,7 +25,7 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
   - --own-name=org.kde.StatusNotifierItem-*
   # single-instance plugin
-  - --own-name=io.github.mauro-andre.bucket-drive.*
+  - --own-name=io.github.mauro_andre.bucket-drive.*
 
 modules:
   # rclone: binário oficial upstream (MIT). Compilar Go offline no Flathub exigiria
@@ -43,20 +44,20 @@ modules:
   - name: bucket-drive
     buildsystem: simple
     build-options:
-      append-path: /usr/lib/sdk/node22/bin
+      append-path: /usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin
       env:
-        CARGO_HOME: /run/build/bucket-drive/cargo-home
-        npm_config_cache: /run/build/bucket-drive/npm-cache
+        CARGO_HOME: /run/build/bucket-drive/cargo
+        npm_config_cache: /run/build/bucket-drive/flatpak-node/npm-cache
     build-commands:
       - npm ci --offline
       - npm run build
       - cargo build --release --offline --manifest-path src-tauri/Cargo.toml
       - install -Dm755 src-tauri/target/release/bucket-drive /app/bin/bucket-drive
-      - install -Dm644 packaging/io.github.mauro-andre.bucket-drive.desktop /app/share/applications/io.github.mauro-andre.bucket-drive.desktop
-      - install -Dm644 packaging/io.github.mauro-andre.bucket-drive.metainfo.xml /app/share/metainfo/io.github.mauro-andre.bucket-drive.metainfo.xml
-      - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/io.github.mauro-andre.bucket-drive.png
-      - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/io.github.mauro-andre.bucket-drive.png
-      - install -Dm644 src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/io.github.mauro-andre.bucket-drive.png
+      - install -Dm644 packaging/io.github.mauro_andre.bucket-drive.desktop /app/share/applications/io.github.mauro_andre.bucket-drive.desktop
+      - install -Dm644 packaging/io.github.mauro_andre.bucket-drive.metainfo.xml /app/share/metainfo/io.github.mauro_andre.bucket-drive.metainfo.xml
+      - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/io.github.mauro_andre.bucket-drive.png
+      - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/io.github.mauro_andre.bucket-drive.png
+      - install -Dm644 src-tauri/icons/32x32.png /app/share/icons/hicolor/32x32/apps/io.github.mauro_andre.bucket-drive.png
     sources:
       - type: git
         url: https://github.com/mauro-andre/bucket-drive.git

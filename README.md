@@ -52,8 +52,8 @@ toolbox run -c bucket-drive cargo build --release --manifest-path src-tauri/Carg
 
 ## Flatpak / Flathub
 
-Manifesto em `packaging/flatpak/io.github.mauro-andre.bucket-drive.yml`
-(app-id `io.github.mauro-andre.bucket-drive`, runtime GNOME 49).
+Manifesto em `packaging/flatpak/io.github.mauro_andre.bucket-drive.yml`
+(app-id `io.github.mauro_andre.bucket-drive`, runtime GNOME 49).
 
 ```bash
 # fontes offline (gerados uma vez, commitados):
@@ -61,8 +61,8 @@ python3 flatpak-cargo-generator.py src-tauri/Cargo.lock -o packaging/flatpak/car
 python3 flatpak-node-generator.py npm package-lock.json -o packaging/flatpak/npm-sources.json
 
 # build local:
-flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.mauro-andre.bucket-drive.yml
-flatpak run io.github.mauro-andre.bucket-drive
+flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.mauro_andre.bucket-drive.yml
+flatpak run io.github.mauro_andre.bucket-drive
 ```
 
 Permissões e mecanismos: mounts FUSE rodam **no host** via `flatpak-spawn --host`
