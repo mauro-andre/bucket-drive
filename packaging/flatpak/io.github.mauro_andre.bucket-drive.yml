@@ -96,6 +96,7 @@ modules:
         commands:
           - sed -i 's/-Werror//g' configure
           - sed -i '1a HAVE_VALGRIND_TRUE="#"\nHAVE_VALGRIND_FALSE=""\nINTROSPECTION_TEN_TRUE="#"\nINTROSPECTION_TEN_FALSE=""' configure
+          - sed -i 's/LIBINDICATOR_LIBS+="$LIBM"/LIBINDICATOR_LIBS+=" $LIBM"/' configure
 
   - name: libappindicator
     buildsystem: autotools
