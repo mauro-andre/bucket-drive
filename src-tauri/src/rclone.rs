@@ -113,6 +113,7 @@ pub async fn list_dirs(
 
 #[derive(Debug, Clone, Copy)]
 pub enum ResyncMode {
+    #[allow(dead_code)] // reservado: local vence (uso futuro)
     Path1,
     Path2,
     Newer,
@@ -262,11 +263,4 @@ pub fn fusermount_unmount(path: &Path) {
         .arg("-u")
         .arg(path)
         .output();
-}
-
-pub fn mode_label(m: FolderMode) -> &'static str {
-    match m {
-        FolderMode::Sync => "sync",
-        FolderMode::Mount => "mount",
-    }
 }

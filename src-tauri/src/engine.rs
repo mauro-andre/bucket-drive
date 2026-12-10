@@ -9,13 +9,14 @@
 use crate::config::{self, AppConfig, Bucket, FolderMode};
 use crate::{rclone, secrets, tray};
 use anyhow::Result;
+use notify::Watcher;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use tokio::sync::{mpsc, watch};
 
 pub fn key_of(bucket_id: &str, folder: &str) -> String {

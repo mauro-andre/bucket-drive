@@ -227,10 +227,10 @@ pub fn open_local(eng: Eng<'_>, bucket_id: Option<String>) -> Result<(), String>
         }
         None => config::expand_tilde(&cfg.local_root),
     };
-    std::fs::create_dir_all(&path).map_err(errstr)?;
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
     std::process::Command::new("xdg-open")
         .arg(&path)
         .spawn()
-        .map_err(errstr)?;
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
