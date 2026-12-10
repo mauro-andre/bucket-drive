@@ -197,7 +197,23 @@ pub async fn run_bisync(
     })
 }
 
+/// Dentro de container (toolbox/flatpak)? Mounts FUSE precisam rodar no host,
+/// senão ficam presos no mount namespace do container (pasta "vazia" no host).
+pub fn in_container() -> bool {
+    Path::new("/run/.containerenv").exists()
+}
+
+fn flatpak_spawn() -> Option<&'static str> {
+    if in_container() && Path::new("/usr/bin/flatpak-spawn").is_file() {
+        Some("/usr/bin/flatpak-spawn")
+    } else {
+        None
+    }
+}
+
 /// Spawn de um `rclone mount` (processo longo, um por pasta em modo mount).
+/// Em container, roda no host via flatpak-spawn --host (env vars são encaminhadas;
+/// --watch-bus mata o rclone do host se o app morrer; SIGTERM é encaminhado).
 pub async fn spawn_mount(
     rclone: &Path,
     bucket: &Bucket,
@@ -212,30 +228,79 @@ pub async fn spawn_mount(
     if let Some(p) = log_file.parent() {
         std::fs::create_dir_all(p)?;
     }
-    let child = Command::new(rclone)
-        .args([
-            "mount",
-            &remote_path(bucket, folder),
-            &local.to_string_lossy(),
-            "--vfs-cache-mode",
-            "full",
-            "--vfs-cache-max-size",
-            vfs_max_size,
-            "--vfs-cache-max-age",
-            "24h",
-            "--dir-cache-time",
-            "1h",
-            "--buffer-size",
-            "32M",
-            "--vfs-read-chunk-size",
-            "64M",
-            "--cache-dir",
-            &cache_dir.to_string_lossy(),
-            "--log-file",
-            &log_file.to_string_lossy(),
-            "--log-level",
-            "INFO",
-        ])
+    let mount_args: Vec<String> = vec![
+        "mount".into(),
+        remote_path(bucket, folder),
+        local.to_string_lossy().into_owned(),
+        "--vfs-cache-mode".into(),
+        "full".into(),
+        "--vfs-cache-max-size".into(),
+        vfs_max_size.into(),
+        "--vfs-cache-max-age".into(),
+        "24h".into(),
+        "--dir-cache-time".into(),
+        "1h".into(),
+        "--buffer-size".into(),
+        "32M".into(),
+        "--vfs-read-chunk-size".into(),
+        "64M".into(),
+        "--cache-dir".into(),
+        cache_dir.to_string_lossy().into_owned(),
+        "--log-file".into(),
+        log_file.to_string_lossy().into_owned(),
+        "--log-level".into(),
+        "INFO".into(),
+    ];
+    let mut cmd = match flatpak_spawn() {
+        Some(spawn) => {
+            // --env-fd: env vars (incl. credenciais) via FD, nunca em argv.
+            let mut fds = [0i32; 2];
+            if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+                return Err(anyhow!("pipe para --env-fd falhou"));
+            }
+            let (read_fd, write_fd) = (fds[0], fds[1]);
+            let mut blob = String::new();
+            for (k, v) in env_for(bucket, creds) {
+                blob.push_str(&k);
+                blob.push('=');
+                blob.push_str(&v);
+                blob.push('\0');
+            }
+            let bytes = blob.as_bytes();
+            let mut written = 0usize;
+            while written < bytes.len() {
+                let n = unsafe {
+                    libc::write(
+                        write_fd,
+                        bytes[written..].as_ptr() as *const libc::c_void,
+                        bytes.len() - written,
+                    )
+                };
+                if n <= 0 {
+                    break;
+                }
+                written += n as usize;
+            }
+            unsafe { libc::close(write_fd) };
+            let mut c = Command::new(spawn);
+            c.arg("--host")
+                .arg("--watch-bus")
+                .arg(format!("--env-fd={read_fd}"))
+                .arg(rclone.to_string_lossy().into_owned());
+            // FD do pipe é herdável (sem CLOEXEC); fecha no pai após o spawn.
+            let child = c
+                .args(&mount_args)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .kill_on_drop(false)
+                .spawn();
+            unsafe { libc::close(read_fd) };
+            return child.context("falha spawnando rclone mount no host");
+        }
+        None => Command::new(rclone),
+    };
+    let child = cmd
+        .args(&mount_args)
         .envs(env_for(bucket, creds))
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -251,7 +316,21 @@ pub fn sigterm(pid: u32) {
     }
 }
 
+/// Mount visível no namespace do HOST (onde o usuário vê os arquivos).
 pub fn is_mounted(path: &Path) -> bool {
+    let needle = format!(" {} ", path.to_string_lossy().replace(' ', "\\040"));
+    if let Some(spawn) = flatpak_spawn() {
+        return std::process::Command::new(spawn)
+            .args(["--host", "grep", "-F", &needle, "/proc/mounts"])
+            .output()
+            .map(|o| o.status.success() && !o.stdout.is_empty())
+            .unwrap_or(false);
+    }
+    is_mounted_local(path)
+}
+
+/// Mount no namespace local (dentro do container, pode ser órfão de versão antiga).
+pub fn is_mounted_local(path: &Path) -> bool {
     let needle = path.to_string_lossy().replace(' ', "\\040");
     std::fs::read_to_string("/proc/mounts")
         .map(|m| m.lines().any(|l| l.split_whitespace().nth(1) == Some(&needle)))
@@ -259,6 +338,16 @@ pub fn is_mounted(path: &Path) -> bool {
 }
 
 pub fn fusermount_unmount(path: &Path) {
+    if let Some(spawn) = flatpak_spawn() {
+        let _ = std::process::Command::new(spawn)
+            .args(["--host", "fusermount3", "-u", &path.to_string_lossy()])
+            .output();
+    } else {
+        fusermount_unmount_local(path);
+    }
+}
+
+pub fn fusermount_unmount_local(path: &Path) {
     let _ = std::process::Command::new("fusermount3")
         .arg("-u")
         .arg(path)

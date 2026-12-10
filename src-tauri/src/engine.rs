@@ -414,6 +414,14 @@ fn remove_worker(eng: &Engine, key: &str, my_stop: &watch::Sender<bool>) {
     }
 }
 
+fn extract_lock_path(log: &str) -> Option<String> {
+    let marker = "deletefile \"";
+    let start = log.find(marker)? + marker.len();
+    let rest = &log[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
 async fn sync_worker(
     eng: Arc<Engine>,
     bucket: Bucket,
@@ -481,11 +489,26 @@ async fn run_one_bisync(eng: &Engine, cfg: &AppConfig, bucket: &Bucket, folder: 
     };
 
     let workdir = config::state_dir().join("bisync").join(&bucket.id).join(folder);
-    let outcome = rclone::run_bisync(&rclone, bucket, &creds, &local, folder, resync, &workdir).await?;
-
-    if !outcome.success {
-        return Err(anyhow::anyhow!("bisync falhou:\n{}", outcome.log_tail));
-    }
+    let outcome = {
+        let mut attempt = 0;
+        loop {
+            let o = rclone::run_bisync(&rclone, bucket, &creds, &local, folder, resync, &workdir).await?;
+            if o.success {
+                break o;
+            }
+            // lock órfão de execução interrompida (restart/crash do app):
+            // o engine é o único orquestrador deste par → remove e tenta 1x
+            if attempt == 0 && o.log_tail.contains("prior lock file found") {
+                if let Some(lock) = extract_lock_path(&o.log_tail) {
+                    log::warn!("bisync {key}: removendo lock órfão {lock}");
+                    let _ = std::fs::remove_file(&lock);
+                    attempt += 1;
+                    continue;
+                }
+            }
+            return Err(anyhow::anyhow!("bisync falhou:\n{}", o.log_tail));
+        }
+    };
     if resync.is_some() {
         config::mark_baseline(key);
         eng.notify("Bucket Drive — baseline", &format!("{}/{}: primeira sincronização concluída.", bucket.name, folder));
@@ -521,16 +544,9 @@ async fn mount_worker(
         let cfg = eng.cfg_snapshot();
         let local = config::local_folder(&cfg, &bucket, &folder);
 
-        // sobra de mount anterior (crash): desmonta antes
-        if rclone::is_mounted(&local) {
-            rclone::fusermount_unmount(&local);
-            for _ in 0..20 {
-                if !rclone::is_mounted(&local) {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            }
-        }
+        // sobra de mount anterior (crash/versão antiga): desmonta dos dois lados
+        // (namespace do container e do host) antes de montar
+        ensure_unmounted(&local).await;
         if !config::dir_is_empty(&local) {
             let msg = "pasta local não está vazia — modo mount requer pasta vazia (limpe ou mova os arquivos)".to_string();
             eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(msg));
@@ -631,6 +647,23 @@ async fn mount_worker(
     remove_worker(&eng, &key, &my_stop);
 }
 
+async fn ensure_unmounted(local: &std::path::Path) {
+    for _ in 0..20 {
+        let host = rclone::is_mounted(local);
+        let cont = rclone::is_mounted_local(local);
+        if !host && !cont {
+            break;
+        }
+        if host {
+            rclone::fusermount_unmount(local);
+        }
+        if cont {
+            rclone::fusermount_unmount_local(local);
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
 async fn cleanup_mount(child: &mut tokio::process::Child, local: &std::path::Path) {
     if let Some(pid) = child.id() {
         rclone::sigterm(pid);
@@ -639,7 +672,5 @@ async fn cleanup_mount(child: &mut tokio::process::Child, local: &std::path::Pat
     if waited.is_err() {
         let _ = child.kill().await;
     }
-    if rclone::is_mounted(local) {
-        rclone::fusermount_unmount(local);
-    }
+    ensure_unmounted(local).await;
 }

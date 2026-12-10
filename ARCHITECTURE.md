@@ -65,8 +65,15 @@
 
 7. **Kinoite/imutável:** dev dentro do toolbox `bucket-drive` (Wayland + DBus + home
    compartilhados → tray, notificações e KWallet funcionam). rclone no host via script
-   oficial (`/usr/local/bin` é gravável no ostree). Empacotamento futuro: Flatpak com
-   runtime GNOME (inclui WebKit) e rclone via `flatpak-spawn --host` ou bundle.
+   oficial (`/usr/local/bin` é gravável no ostree) ou binário em `~/.local/bin`.
+   Empacotamento futuro: Flatpak com runtime GNOME (inclui WebKit).
+
+8. **Mounts FUSE rodam no HOST.** Dentro de container (toolbox/Flatpak), o mount namespace
+   é separado — um mount feito lá dentro fica invisível no host (pasta "vazia" no Dolphin).
+   O app detecta `/run/.containerenv` e spawna `rclone mount` via
+   `flatpak-spawn --host --watch-bus` (env vars encaminhadas, SIGTERM encaminhado,
+   rclone do host morre se o app morrer). `is_mounted`/unmount consultam os dois namespaces.
+   Bisync/lsf rodam dentro do container mesmo (só filesystem, sem mount).
 
 ## Estado por pasta (evento `statuses`)
 
