@@ -114,7 +114,15 @@ export default function FolderBrowser({
           <span className={f.enabled ? "text-zinc-100" : "text-zinc-500"}>
             {isRoot ? "🌐 (raiz do bucket — tudo)" : `📁 ${f.name}`}
           </span>
-          {!isRoot && !f.remoteExists && <span className="ml-2 text-xs text-amber-500">(só local/config)</span>}
+          {!isRoot && !f.remoteExists && f.localExists && (
+            <span className="ml-2 text-xs text-blue-400">(só local — será enviada ao marcar)</span>
+          )}
+          {!isRoot && !f.remoteExists && !f.localExists && (
+            <span className="ml-2 text-xs text-amber-500">(só na config — não existe mais)</span>
+          )}
+          {!isRoot && f.remoteExists && !f.localExists && f.enabled && (
+            <span className="ml-2 text-xs text-zinc-600">(só no bucket)</span>
+          )}
           {covered && <span className="ml-2 text-xs text-zinc-600">coberta pela raiz</span>}
           {st?.state === "error" && st.lastError && (
             <p className="mt-1 max-w-md truncate text-xs text-red-400" title={st.lastError}>

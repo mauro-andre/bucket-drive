@@ -162,6 +162,7 @@ pub struct FolderInfo {
     pub enabled: bool,
     pub mode: FolderMode,
     pub remote_exists: bool,
+    pub local_exists: bool,
     pub status: Option<FolderStatus>,
 }
 
@@ -189,8 +190,19 @@ pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<ListFolders
     let root_files = rclone::list_files(&rclone, &bucket, &creds, "").await.map_err(errstr)?;
     let statuses = eng.statuses_snapshot();
 
+    // diretórios locais da raiz do bucket: pastas criadas localmente também
+    // aparecem no navegador (prontas para serem marcadas)
+    let local_dirs: Vec<String> = std::fs::read_dir(config::bucket_root(&cfg, &bucket))
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+
     let mut names: Vec<String> = remote_dirs.clone();
-    for f in bucket.folders.keys() {
+    for f in bucket.folders.keys().chain(local_dirs.iter()) {
         if f != config::ROOT && !names.contains(f) {
             names.push(f.clone());
         }
@@ -206,6 +218,7 @@ pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<ListFolders
                 enabled: setting.map(|s| s.enabled).unwrap_or(false),
                 mode: setting.map(|s| s.mode).unwrap_or(FolderMode::Sync),
                 remote_exists: remote_dirs.contains(&name),
+                local_exists: local_dirs.contains(&name),
                 name,
                 status: statuses.iter().find(|s| s.key == key).cloned(),
             }
@@ -223,6 +236,7 @@ pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<ListFolders
             // default mount: evita baixar o bucket inteiro sem querer
             mode: root_setting.map(|s| s.mode).unwrap_or(FolderMode::Mount),
             remote_exists: true,
+            local_exists: config::bucket_root(&cfg, &bucket).is_dir(),
             status: statuses.iter().find(|s| s.key == root_key).cloned(),
         },
     );

@@ -41,6 +41,7 @@ export interface FolderInfo {
   enabled: boolean;
   mode: FolderMode;
   remoteExists: boolean;
+  localExists: boolean;
   status: FolderStatus | null;
 }
 
