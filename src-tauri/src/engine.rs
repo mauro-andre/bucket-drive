@@ -102,6 +102,14 @@ impl Engine {
         let _ = self.app.notification().builder().title(title).body(body).show();
     }
 
+    /// Notifica erro só se mudou (evita spam a cada watcher/poll com o mesmo erro).
+    fn notify_error(&self, key: &str, title: &str, body: &str) {
+        let prev = self.statuses.lock().unwrap().get(key).and_then(|s| s.last_error.clone());
+        if prev.as_deref() != Some(body) {
+            self.notify(title, body);
+        }
+    }
+
     fn set_status(&self, key: &str, bucket: &Bucket, folder: &str, mode: FolderMode, state: &str, detail: Option<String>, error: Option<String>) {
         let mut map = self.statuses.lock().unwrap();
         let entry = map.entry(key.to_string()).or_insert(FolderStatus {
@@ -594,7 +602,7 @@ async fn sync_worker(
                 let msg = format!("{e:#}");
                 log::error!("bisync {key}: {msg}");
                 eng.set_status(&key, &bucket, &folder, FolderMode::Sync, "error", None, Some(msg.clone()));
-                eng.notify("Bucket Drive — erro de sync", &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
+                eng.notify_error(&key, "Bucket Drive — erro de sync", &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
             }
         }
     }
@@ -615,6 +623,15 @@ async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &st
     let local = config::local_folder(cfg, bucket, folder);
 
     let baselines = config::load_baselines();
+    // pasta local sumiu com baseline estabelecido = renomeada/movida/apagada.
+    // NÃO recria pasta fantasma nem roda bisync (evita safety-abort confuso):
+    // erro claro e acionável.
+    if baselines.contains_key(key) && !local.exists() {
+        return Err(anyhow::anyhow!(
+            "pasta local '{}' não existe — renomeada/movida? Atualize o caminho (✎ mudar) ou desative a pasta.",
+            local.display()
+        ));
+    }
     let resync = if baselines.contains_key(key) {
         None
     } else if !config::local_has_files(&local, scope) {
@@ -676,6 +693,18 @@ async fn mount_worker(
         }
         let cfg = eng.cfg_snapshot();
         let local = config::local_folder(&cfg, &bucket, &folder);
+
+        // pasta local sumiu (renomeada/movida) com raiz do bucket existente:
+        // não recria pasta fantasma nem monta duplicado — erro acionável
+        if !local.exists() && folder != config::ROOT && config::bucket_root(&cfg, &bucket).exists() {
+            let msg = format!(
+                "pasta local '{}' não existe — renomeada/movida? Atualize o caminho (✎ mudar) ou desative a pasta.",
+                local.display()
+            );
+            eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(msg.clone()));
+            eng.notify_error(&key, "Bucket Drive — erro de mount", &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
+            break;
+        }
 
         // sobra de mount anterior (crash/versão antiga): desmonta dos dois lados
         // (namespace do container e do host) antes de montar
@@ -744,7 +773,7 @@ async fn mount_worker(
             cleanup_mount(&mut child, &local).await;
             let msg = format!("mount não subiu:\n{tail}");
             eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(msg.clone()));
-            eng.notify("Bucket Drive — erro de mount", &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
+            eng.notify_error(&key, "Bucket Drive — erro de mount", &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
             // retry com backoff, a menos que stop
             tokio::select! {
                 _ = stop.changed() => { if *stop.borrow() { break; } }
@@ -769,7 +798,7 @@ async fn mount_worker(
         let code = exited.map(|r| r.map(|s| s.code().unwrap_or(-1)).unwrap_or(-1));
         let msg = format!("processo rclone mount terminou (código {code:?})");
         eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(msg.clone()));
-        eng.notify("Bucket Drive — mount caiu", &format!("{}/{}: {msg}; tentando remontar.", bucket.name, folder));
+        eng.notify_error(&key, "Bucket Drive — mount caiu", &format!("{}/{}: {msg}; tentando remontar.", bucket.name, folder));
         rclone::fusermount_unmount(&local);
         tokio::select! {
             _ = stop.changed() => { if *stop.borrow() { break; } }

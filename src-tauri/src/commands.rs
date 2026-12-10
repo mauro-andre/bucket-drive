@@ -312,6 +312,7 @@ pub async fn set_folder(eng: Eng<'_>, bucket_id: String, relpath: String, option
     if relpath.split('/').any(|p| p == "..") {
         return Err("caminho inválido".into());
     }
+    let turned_off = new.is_none();
     let key = key_of(&bucket_id, &relpath);
 
     let (_old, changed, deactivated, wipe_local) = {
@@ -397,6 +398,11 @@ pub async fn set_folder(eng: Eng<'_>, bucket_id: String, relpath: String, option
         }
     }
     if changed || wipe_local {
+        config::clear_baseline(&key);
+    }
+    // desligar limpa o baseline: religar depois = baseline novo (sem erro falso
+    // de "pasta não existe" se o usuário tiver apagado/movido a pasta local)
+    if turned_off {
         config::clear_baseline(&key);
     }
     eng.reconcile();

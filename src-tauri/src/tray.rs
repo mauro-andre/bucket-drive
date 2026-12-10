@@ -31,30 +31,33 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn update(app: &AppHandle, statuses: &[FolderStatus], paused: bool) {
-    let Some(tray) = app.tray_by_id("main") else { return };
-
     let any_error = statuses.iter().any(|s| s.state == "error");
     let any_syncing = statuses.iter().any(|s| s.state == "syncing" || s.state == "starting");
-    let (icon_bytes, label) = if any_error {
-        (include_bytes!("../icons/tray-error.png").as_slice(), "erro")
+    let (icon_bytes, label): (&[u8], &str) = if any_error {
+        (include_bytes!("../icons/tray-error.png"), "erro")
     } else if paused {
-        (include_bytes!("../icons/tray-paused.png").as_slice(), "pausado")
+        (include_bytes!("../icons/tray-paused.png"), "pausado")
     } else if any_syncing {
-        (include_bytes!("../icons/tray-sync.png").as_slice(), "sincronizando")
+        (include_bytes!("../icons/tray-sync.png"), "sincronizando")
     } else {
-        (include_bytes!("../icons/tray-idle.png").as_slice(), "idle")
+        (include_bytes!("../icons/tray-idle.png"), "idle")
     };
+    let tooltip = format!("Bucket Drive — {label}");
+    let pause_text = if paused { "Retomar sincronização" } else { "Pausar sincronização" };
 
-    if let Ok(img) = Image::from_bytes(icon_bytes) {
-        let _ = tray.set_icon(Some(img));
-    }
-    let _ = tray.set_tooltip(Some(format!("Bucket Drive — {label}")));
-
-    if let Some(state) = app.try_state::<TrayState>() {
-        let _ = state.pause_item.set_text(if paused {
-            "Retomar sincronização"
-        } else {
-            "Pausar sincronização"
-        });
-    }
+    // GTK/libappindicator NÃO é thread-safe: todas as chamadas de tray rodam
+    // serializadas na main thread via run_on_main_thread (evita corrida de
+    // Rc/RefCell entre workers e reentrância durante dispatch do menu).
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(tray) = app2.tray_by_id("main") {
+            if let Ok(img) = Image::from_bytes(icon_bytes) {
+                let _ = tray.set_icon(Some(img));
+            }
+            let _ = tray.set_tooltip(Some(tooltip));
+        }
+        if let Some(state) = app2.try_state::<TrayState>() {
+            let _ = state.pause_item.set_text(pause_text);
+        }
+    });
 }
