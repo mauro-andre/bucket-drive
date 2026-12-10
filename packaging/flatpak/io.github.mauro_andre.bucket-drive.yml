@@ -35,7 +35,7 @@ modules:
   - name: dbus-glib
     buildsystem: autotools
     build-options:
-      cflags: -Wno-error
+      cflags: -std=gnu11 -Wno-error
       cxxflags: -Wno-error
     config-opts:
       - --disable-tests
@@ -51,7 +51,7 @@ modules:
   - name: libdbusmenu
     buildsystem: autotools
     build-options:
-      cflags: -Wno-error
+      cflags: -std=gnu11 -Wno-error
       cxxflags: -Wno-error
     config-opts:
       - --with-gtk=3
@@ -71,7 +71,7 @@ modules:
   - name: libappindicator
     buildsystem: autotools
     build-options:
-      cflags: -Wno-error
+      cflags: -std=gnu11 -Wno-error
       cxxflags: -Wno-error
     config-opts:
       - --with-gtk=3
