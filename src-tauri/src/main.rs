@@ -51,7 +51,12 @@ fn main() {
                     }
                 }
                 "pause" => {
-                    engine.toggle_pause();
+                    // fora do dispatch do evento da tray: atualizar o ícone
+                    // reentrante aqui causa panic (RefCell already borrowed)
+                    let eng = Arc::clone(&engine);
+                    tauri::async_runtime::spawn(async move {
+                        eng.toggle_pause();
+                    });
                 }
                 "openfolder" => {
                     let _ = commands::open_local(app.state::<Arc<engine::Engine>>(), None);
