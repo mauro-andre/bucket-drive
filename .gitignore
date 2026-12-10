@@ -3,4 +3,4 @@ dist/
 src-tauri/target/
 src-tauri/gen/schemas/
 *.log
-.DS_Store
+.DS_Storebuild-dir/
