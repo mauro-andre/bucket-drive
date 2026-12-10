@@ -48,6 +48,14 @@ modules:
         commands:
           - sed -i 's/-Werror//g' configure
 
+  - name: intltool
+    cleanup:
+      - '*'
+    sources:
+      - type: archive
+        url: https://launchpad.net/intltool/trunk/0.51.0/+download/intltool-0.51.0.tar.gz
+        sha256: 67c74d94196b153b774ab9f89b2fa6c6ba79352407037aaae999907881586a26
+
   - name: libdbusmenu
     buildsystem: autotools
     build-options:
