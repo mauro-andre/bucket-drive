@@ -5,11 +5,10 @@ sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.node22
   - org.freedesktop.Sdk.Extension.rust-stable
-  - org.freedesktop.Sdk.Extension.python3
 command: bucket-drive
 
 build-options:
-  append-path: /usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/python3/bin
+  append-path: /usr/lib/sdk/node22/bin:/usr/lib/sdk/rust-stable/bin
 
 finish-args:
   # bisync/lsf rodam dentro do sandbox e falam com o S3
@@ -107,6 +106,10 @@ modules:
     build-options:
       cflags: -std=gnu11 -Wno-error
       cxxflags: -Wno-error
+      env:
+        # AM_PATH_PYTHON é incondicional, mas python só é usado nos mono tests
+        # (desligados); fake mínimo satisfaz o check de versão
+        PYTHON: /run/build/libappindicator/fake-python3
     config-opts:
       - --with-gtk=3
       - --disable-introspection
@@ -120,6 +123,8 @@ modules:
         commands:
           - sed -i 's/-Werror//g' configure
           - sed -i '1a HAVE_VALGRIND_TRUE="#"\nHAVE_VALGRIND_FALSE=""\nINTROSPECTION_TEN_TRUE="#"\nINTROSPECTION_TEN_FALSE=""' configure
+          - printf '#!/bin/sh\nif [ "$1" = "-c" ]; then echo 3.12; fi\nexit 0\n' > fake-python3
+          - chmod +x fake-python3
 
   # rclone: binário oficial upstream (MIT). Compilar Go offline no Flathub exigiria
   # vendor de ~centenas de módulos; o binário oficial pinado por sha256 é a mesma
