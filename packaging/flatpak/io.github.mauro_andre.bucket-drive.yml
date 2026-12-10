@@ -89,8 +89,8 @@ modules:
       - -DENABLE_GTK_DOC=OFF
     sources:
       - type: archive
-        url: https://github.com/AyatanaIndicators/libayatana-ido/archive/refs/tags/0.10.4.tar.gz
-        sha256: 0019dfc4b32d63c1392aa264aed2253c1e0c2fb09216f8e2cc269bbfb8bb49b5
+        url: https://github.com/AyatanaIndicators/ayatana-ido/archive/refs/tags/0.10.4.tar.gz
+        sha256: bd59abd5f1314e411d0d55ce3643e91cef633271f58126be529de5fb71c5ab38
 
   - name: libayatana-indicator
     buildsystem: cmake-ninja
