@@ -99,9 +99,25 @@ pub fn bucket_root(cfg: &AppConfig, bucket: &Bucket) -> PathBuf {
     }
 }
 
+/// Pasta especial que representa a raiz inteira do bucket.
+pub const ROOT: &str = ".";
+
+/// Nome seguro para usar em caminhos de estado (workdir/cache/logs).
+pub fn path_name(folder: &str) -> &str {
+    if folder == ROOT {
+        "_raiz_"
+    } else {
+        folder
+    }
+}
+
 /// Pasta local de um par bucket/pasta: <raiz do bucket>/<folder>
 pub fn local_folder(cfg: &AppConfig, bucket: &Bucket, folder: &str) -> PathBuf {
-    bucket_root(cfg, bucket).join(folder)
+    if folder == ROOT {
+        bucket_root(cfg, bucket)
+    } else {
+        bucket_root(cfg, bucket).join(folder)
+    }
 }
 
 pub fn sanitize_name(s: &str) -> String {

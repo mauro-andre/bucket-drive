@@ -44,6 +44,11 @@ export interface FolderInfo {
   status: FolderStatus | null;
 }
 
+export interface ListFoldersResponse {
+  folders: FolderInfo[];
+  rootFiles: string[];
+}
+
 export interface RcloneInfo {
   found: boolean;
   path: string;

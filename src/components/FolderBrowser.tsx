@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import type { Bucket, FolderInfo, FolderMode, FolderStatus } from "../types";
+import type { Bucket, FolderInfo, FolderMode, FolderStatus, ListFoldersResponse } from "../types";
 import StatusBadge from "./StatusBadge";
 import LocalPathEditor from "./LocalPathEditor";
+
+const ROOT = ".";
 
 function fmtTime(iso: string | null): string {
   if (!iso) return "—";
@@ -21,7 +23,7 @@ export default function FolderBrowser({
   localRoot: string;
   onReload: () => void;
 }) {
-  const [folders, setFolders] = useState<FolderInfo[] | null>(null);
+  const [data, setData] = useState<ListFoldersResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showPathEditor, setShowPathEditor] = useState(false);
@@ -32,7 +34,7 @@ export default function FolderBrowser({
     setLoading(true);
     setError(null);
     try {
-      setFolders(await api.listFolders(bucket.id));
+      setData(await api.listFolders(bucket.id));
     } catch (err) {
       setError(String(err));
     } finally {
@@ -41,15 +43,40 @@ export default function FolderBrowser({
   }, [bucket.id]);
 
   useEffect(() => {
-    setFolders(null);
+    setData(null);
     refresh();
   }, [refresh]);
 
+  const folders = data?.folders ?? null;
+  const root = folders?.find((f) => f.name === ROOT) ?? null;
+  const others = folders?.filter((f) => f.name !== ROOT) ?? [];
+  const rootEnabled = root?.enabled ?? false;
+
   async function update(f: FolderInfo, enabled: boolean, mode: FolderMode) {
+    if (f.name === ROOT && enabled) {
+      const ok = window.confirm(
+        f.mode === "sync"
+          ? "Marcar a raiz em SYNC COMPLETO baixa o bucket INTEIRO para a pasta local e desmarca as pastas individuais. Continuar?"
+          : "Marcar a raiz cobre o bucket inteiro (inclusive os arquivos soltos) e desmarca as pastas individuais. Continuar?",
+      );
+      if (!ok) return;
+    }
     // atualização otimista
-    setFolders((fs) => fs?.map((x) => (x.name === f.name ? { ...x, enabled, mode } : x)) ?? null);
+    setData((d) =>
+      d
+        ? {
+            ...d,
+            folders: d.folders.map((x) => {
+              if (x.name === f.name) return { ...x, enabled, mode };
+              if (f.name === ROOT && enabled && x.name !== ROOT) return { ...x, enabled: false };
+              return x;
+            }),
+          }
+        : d,
+    );
     try {
       await api.setFolder(bucket.id, f.name, enabled, mode);
+      if (f.name === ROOT && enabled) refresh();
     } catch (err) {
       setError(String(err));
       refresh();
@@ -66,6 +93,68 @@ export default function FolderBrowser({
 
   const statusOf = (f: FolderInfo): FolderStatus | null =>
     statuses[`${bucket.id}/${f.name}`] ?? f.status;
+
+  function row(f: FolderInfo) {
+    const isRoot = f.name === ROOT;
+    const covered = !isRoot && rootEnabled;
+    const st = statusOf(f);
+    return (
+      <tr key={f.name} className={`border-t border-zinc-800/60 ${isRoot ? "bg-blue-500/5" : ""}`}>
+        <td className="py-2.5">
+          <input
+            type="checkbox"
+            checked={f.enabled}
+            disabled={covered}
+            onChange={(e) => update(f, e.target.checked, f.mode)}
+            title={covered ? "Coberta pela raiz do bucket (desmarque a raiz para selecionar pastas individuais)" : undefined}
+            className="h-4 w-4 accent-blue-500 disabled:opacity-40"
+          />
+        </td>
+        <td className="py-2.5 pr-2">
+          <span className={f.enabled ? "text-zinc-100" : "text-zinc-500"}>
+            {isRoot ? "🌐 (raiz do bucket — tudo)" : `📁 ${f.name}`}
+          </span>
+          {!isRoot && !f.remoteExists && <span className="ml-2 text-xs text-amber-500">(só local/config)</span>}
+          {covered && <span className="ml-2 text-xs text-zinc-600">coberta pela raiz</span>}
+          {st?.state === "error" && st.lastError && (
+            <p className="mt-1 max-w-md truncate text-xs text-red-400" title={st.lastError}>
+              {st.lastError.split("\n")[0]}
+            </p>
+          )}
+          {st?.detail && st.state !== "error" && <p className="mt-0.5 text-xs text-zinc-500">{st.detail}</p>}
+        </td>
+        <td className="py-2.5 pr-2">
+          <select
+            value={f.mode}
+            disabled={covered}
+            onChange={(e) => update(f, f.enabled, e.target.value as FolderMode)}
+            title="Escolha o modo antes de marcar a caixa para ativar"
+            className={`w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs disabled:opacity-40 ${
+              f.enabled ? "text-zinc-200" : "text-zinc-400"
+            }`}
+          >
+            <option value="sync">Sync completo</option>
+            <option value="mount">Mount on-demand</option>
+          </select>
+        </td>
+        <td className="py-2.5 pr-2">
+          <StatusBadge status={f.enabled ? st : null} />
+        </td>
+        <td className="py-2.5 pr-2 text-xs text-zinc-500">{fmtTime(st?.lastSync ?? null)}</td>
+        <td className="py-2.5 text-right">
+          {f.enabled && f.mode === "sync" && (
+            <button
+              onClick={() => syncNow(f.name)}
+              disabled={st?.state === "syncing"}
+              className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
+            >
+              Sincronizar
+            </button>
+          )}
+        </td>
+      </tr>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -109,9 +198,23 @@ export default function FolderBrowser({
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
         {folders === null && !error && <p className="text-sm text-zinc-500">Listando pastas do bucket…</p>}
-        {folders?.length === 0 && (
-          <p className="text-sm text-zinc-500">Nenhuma pasta encontrada na raiz deste bucket.</p>
+
+        {data && data.rootFiles.length > 0 && (
+          <details className="mb-4 rounded-lg border border-amber-500/25 bg-amber-500/5 px-4 py-2.5 text-xs">
+            <summary className="cursor-pointer text-amber-400">
+              📄 {data.rootFiles.length} arquivo(s) solto(s) na raiz do bucket — só sincronizam se a raiz estiver
+              marcada (ou mova-os para uma pasta)
+            </summary>
+            <ul className="mt-2 max-h-40 overflow-y-auto pl-4 text-zinc-400">
+              {data.rootFiles.map((f) => (
+                <li key={f} className="list-disc">
+                  {f}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
+
         <table className="w-full text-sm">
           {folders && folders.length > 0 && (
             <thead>
@@ -126,63 +229,13 @@ export default function FolderBrowser({
             </thead>
           )}
           <tbody>
-            {folders?.map((f) => {
-              const st = statusOf(f);
-              return (
-                <tr key={f.name} className="border-t border-zinc-800/60">
-                  <td className="py-2.5">
-                    <input
-                      type="checkbox"
-                      checked={f.enabled}
-                      onChange={(e) => update(f, e.target.checked, f.mode)}
-                      className="h-4 w-4 accent-blue-500"
-                    />
-                  </td>
-                  <td className="py-2.5 pr-2">
-                    <span className={f.enabled ? "text-zinc-100" : "text-zinc-500"}>📁 {f.name}</span>
-                    {!f.remoteExists && <span className="ml-2 text-xs text-amber-500">(só local/config)</span>}
-                    {st?.state === "error" && st.lastError && (
-                      <p className="mt-1 max-w-md truncate text-xs text-red-400" title={st.lastError}>
-                        {st.lastError.split("\n")[0]}
-                      </p>
-                    )}
-                    {st?.detail && st.state !== "error" && (
-                      <p className="mt-0.5 text-xs text-zinc-500">{st.detail}</p>
-                    )}
-                  </td>
-                  <td className="py-2.5 pr-2">
-                    <select
-                      value={f.mode}
-                      onChange={(e) => update(f, f.enabled, e.target.value as FolderMode)}
-                      title="Escolha o modo antes de marcar a caixa para ativar"
-                      className={`w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs ${
-                        f.enabled ? "text-zinc-200" : "text-zinc-400"
-                      }`}
-                    >
-                      <option value="sync">Sync completo</option>
-                      <option value="mount">Mount on-demand</option>
-                    </select>
-                  </td>
-                  <td className="py-2.5 pr-2">
-                    <StatusBadge status={f.enabled ? st : null} />
-                  </td>
-                  <td className="py-2.5 pr-2 text-xs text-zinc-500">{fmtTime(st?.lastSync ?? null)}</td>
-                  <td className="py-2.5 text-right">
-                    {f.enabled && f.mode === "sync" && (
-                      <button
-                        onClick={() => syncNow(f.name)}
-                        disabled={st?.state === "syncing"}
-                        className="rounded-lg border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
-                      >
-                        Sincronizar
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            {root && row(root)}
+            {others.map(row)}
           </tbody>
         </table>
+        {folders?.length === 1 && data?.rootFiles.length === 0 && (
+          <p className="mt-2 text-sm text-zinc-500">Nenhuma pasta encontrada na raiz deste bucket.</p>
+        )}
       </div>
 
       {showPathEditor && (

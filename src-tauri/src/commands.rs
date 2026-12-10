@@ -165,8 +165,15 @@ pub struct FolderInfo {
     pub status: Option<FolderStatus>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListFoldersResponse {
+    pub folders: Vec<FolderInfo>,
+    pub root_files: Vec<String>,
+}
+
 #[tauri::command]
-pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<Vec<FolderInfo>, String> {
+pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<ListFoldersResponse, String> {
     let cfg = eng.cfg_snapshot();
     let bucket = cfg
         .buckets
@@ -179,17 +186,18 @@ pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<Vec<FolderI
     let creds = secrets::load(&bucket.id).await.map_err(errstr)?;
 
     let remote_dirs = rclone::list_dirs(&rclone, &bucket, &creds, "").await.map_err(errstr)?;
+    let root_files = rclone::list_files(&rclone, &bucket, &creds, "").await.map_err(errstr)?;
     let statuses = eng.statuses_snapshot();
 
     let mut names: Vec<String> = remote_dirs.clone();
     for f in bucket.folders.keys() {
-        if !names.contains(f) {
+        if f != config::ROOT && !names.contains(f) {
             names.push(f.clone());
         }
     }
     names.sort();
 
-    Ok(names
+    let mut folders: Vec<FolderInfo> = names
         .into_iter()
         .map(|name| {
             let setting = bucket.folders.get(&name);
@@ -202,7 +210,24 @@ pub async fn list_folders(eng: Eng<'_>, bucket_id: String) -> Result<Vec<FolderI
                 status: statuses.iter().find(|s| s.key == key).cloned(),
             }
         })
-        .collect())
+        .collect();
+
+    // entrada especial: raiz do bucket (cobre tudo, inclusive arquivos soltos)
+    let root_setting = bucket.folders.get(config::ROOT);
+    let root_key = key_of(&bucket.id, config::ROOT);
+    folders.insert(
+        0,
+        FolderInfo {
+            name: config::ROOT.to_string(),
+            enabled: root_setting.map(|s| s.enabled).unwrap_or(false),
+            // default mount: evita baixar o bucket inteiro sem querer
+            mode: root_setting.map(|s| s.mode).unwrap_or(FolderMode::Mount),
+            remote_exists: true,
+            status: statuses.iter().find(|s| s.key == root_key).cloned(),
+        },
+    );
+
+    Ok(ListFoldersResponse { folders, root_files })
 }
 
 #[tauri::command]
@@ -214,6 +239,17 @@ pub fn set_folder(eng: Eng<'_>, bucket_id: String, folder: String, enabled: bool
             .iter_mut()
             .find(|b| b.id == bucket_id)
             .ok_or_else(|| "bucket não encontrado".to_string())?;
+        let root_enabled = bucket.folders.get(config::ROOT).map(|s| s.enabled).unwrap_or(false);
+        if folder == config::ROOT && enabled {
+            // raiz cobre tudo: desativa pastas individuais (preserva as prefs)
+            for (f, s) in bucket.folders.iter_mut() {
+                if f != config::ROOT {
+                    s.enabled = false;
+                }
+            }
+        } else if folder != config::ROOT && enabled && root_enabled {
+            return Err("a raiz do bucket está ativa e já cobre esta pasta — desmarque a raiz primeiro".into());
+        }
         bucket.folders.insert(folder, FolderSetting { enabled, mode });
         config::save(&cfg).map_err(errstr)?;
     }

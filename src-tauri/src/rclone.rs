@@ -71,7 +71,7 @@ pub fn env_for(bucket: &Bucket, creds: &Credentials) -> Vec<(String, String)> {
 }
 
 fn remote_path(bucket: &Bucket, subpath: &str) -> String {
-    let sub = subpath.trim_matches('/');
+    let sub = if subpath == crate::config::ROOT { "" } else { subpath.trim_matches('/') };
     if sub.is_empty() {
         format!("{}:{}", remote_name(&bucket.id), bucket.bucket)
     } else {
@@ -109,6 +109,37 @@ pub async fn list_dirs(
         .collect();
     dirs.sort();
     Ok(dirs)
+}
+
+/// Lista arquivos (não-dirs) de um caminho do bucket via `rclone lsf`.
+pub async fn list_files(
+    rclone: &Path,
+    bucket: &Bucket,
+    creds: &Credentials,
+    subpath: &str,
+) -> Result<Vec<String>> {
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        Command::new(rclone)
+            .args(["lsf", &remote_path(bucket, subpath), "--files-only", "--format", "p"])
+            .envs(env_for(bucket, creds))
+            .output(),
+    )
+    .await
+    .context("timeout listando arquivos (60s)")??;
+    if !out.status.success() {
+        return Err(anyhow!(
+            "rclone lsf falhou: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let mut files: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| l.to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    files.sort();
+    Ok(files)
 }
 
 #[derive(Debug, Clone, Copy)]

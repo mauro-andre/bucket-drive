@@ -579,7 +579,7 @@ async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &st
         Some(rclone::ResyncMode::Newer) // ambos com dados: merge pelo mais recente
     };
 
-    let workdir = config::state_dir().join("bisync").join(&bucket.id).join(folder);
+    let workdir = config::state_dir().join("bisync").join(&bucket.id).join(config::path_name(folder));
     let outcome = {
         let mut attempt = 0;
         loop {
@@ -656,7 +656,7 @@ async fn mount_worker(
             }
         };
 
-        let safe_folder = folder.replace('/', "_");
+        let safe_folder = config::path_name(&folder).replace('/', "_");
         let cache_dir = config::state_dir().join("vfs-cache").join(&bucket.id).join(&safe_folder);
         let log_file = config::state_dir().join("logs").join(format!("mount-{}-{}.log", bucket.id, safe_folder));
 
