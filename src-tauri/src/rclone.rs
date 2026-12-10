@@ -184,8 +184,10 @@ pub async fn run_bisync(
     log.push_str(&String::from_utf8_lossy(&out.stderr));
     let lower = log.to_lowercase();
     let conflicts = lower.contains("conflict");
+    // Só operações reais em arquivos contam como mudança. O resumo de stats
+    // ("Transferred: 0 B / 0 B") aparece SEMPRE com -v, mesmo sem mudanças.
     let changed = log.lines().any(|l| {
-        l.contains(": Copied") || l.contains(": Moved") || l.contains(": Deleted") || l.contains("Transferred:")
+        l.contains(": Copied") || l.contains(": Moved") || l.contains(": Deleted") || l.contains(": Renamed")
     });
     let tail: String = log.chars().rev().take(6000).collect::<Vec<_>>().into_iter().rev().collect();
 

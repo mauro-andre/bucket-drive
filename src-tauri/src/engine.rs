@@ -43,6 +43,14 @@ struct Worker {
     trigger: Option<mpsc::Sender<()>>,
 }
 
+/// Ciclo de sync agregado (poll/resume): todas as pastas sync participam;
+/// no máximo UMA notificação resumida ao final, e só se houve mudanças/conflitos.
+struct Cycle {
+    pending: HashSet<String>,
+    changed: usize,
+    conflicts: usize,
+}
+
 pub struct Engine {
     app: AppHandle,
     pub cfg: Arc<Mutex<AppConfig>>,
@@ -54,6 +62,7 @@ pub struct Engine {
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
     watch_roots: Arc<Mutex<Vec<(PathBuf, String)>>>,
     global_stop: watch::Sender<bool>,
+    cycle: Mutex<Option<Cycle>>,
 }
 
 impl Engine {
@@ -71,6 +80,7 @@ impl Engine {
             watcher: Mutex::new(None),
             watch_roots: Arc::new(Mutex::new(Vec::new())),
             global_stop,
+            cycle: Mutex::new(None),
         })
     }
 
@@ -138,7 +148,7 @@ impl Engine {
                 }
                 if *stop.borrow() { break; }
                 if !eng.is_paused() {
-                    eng.trigger_all_sync();
+                    eng.start_cycle();
                 }
             }
         });
@@ -173,6 +183,61 @@ impl Engine {
         }
     }
 
+    /// Inicia um ciclo agregado: dispara todas as pastas sync e agrega os
+    /// resultados numa notificação única no final (se houver mudanças).
+    pub fn start_cycle(&self) {
+        let keys: HashSet<String> = self
+            .workers
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, w)| w.trigger.is_some())
+            .map(|(k, _)| k.clone())
+            .collect();
+        if !keys.is_empty() {
+            *self.cycle.lock().unwrap() = Some(Cycle { pending: keys, changed: 0, conflicts: 0 });
+        }
+        self.trigger_all_sync();
+    }
+
+    fn cycle_report(&self, key: &str, changed: bool, conflicts: bool) {
+        let mut guard = self.cycle.lock().unwrap();
+        let Some(c) = guard.as_mut() else { return };
+        if !c.pending.remove(key) {
+            return;
+        }
+        if changed {
+            c.changed += 1;
+        }
+        if conflicts {
+            c.conflicts += 1;
+        }
+        if c.pending.is_empty() {
+            let (changed, conflicts) = (c.changed, c.conflicts);
+            *guard = None;
+            drop(guard);
+            if changed > 0 || conflicts > 0 {
+                let mut msg = format!("{changed} pasta(s) com mudanças sincronizadas.");
+                if conflicts > 0 {
+                    msg.push_str(&format!(" {conflicts} conflito(s) resolvido(s) pelo mais recente."));
+                }
+                self.notify("Bucket Drive — sync concluído", &msg);
+            }
+        }
+    }
+
+    fn cycle_drop(&self, keys: impl Iterator<Item = String>) {
+        let mut guard = self.cycle.lock().unwrap();
+        if let Some(c) = guard.as_mut() {
+            for k in keys {
+                c.pending.remove(&k);
+            }
+            if c.pending.is_empty() {
+                *guard = None;
+            }
+        }
+    }
+
     pub fn sync_now(&self, key: &str) -> Result<()> {
         let workers = self.workers.lock().unwrap();
         let w = workers.get(key).ok_or_else(|| anyhow::anyhow!("pasta não está ativa em modo sync"))?;
@@ -190,7 +255,7 @@ impl Engine {
             let _ = config::save(&cfg);
         }
         if !new {
-            self.trigger_all_sync();
+            self.start_cycle();
         }
         // atualiza estados exibidos
         let snapshot: Vec<(String, Bucket, String, FolderMode)> = {
@@ -232,12 +297,15 @@ impl Engine {
 
         {
             let workers = self.workers.lock().unwrap();
+            let mut dropped = Vec::new();
             for (key, w) in workers.iter() {
                 let keep = desired.get(key).map(|(_, _, m)| *m == w.mode).unwrap_or(false);
                 if !keep {
                     let _ = w.stop.send(true);
+                    dropped.push(key.clone());
                 }
             }
+            self.cycle_drop(dropped.into_iter());
         }
 
         for (key, (bucket, folder, mode)) in &desired {
@@ -446,6 +514,7 @@ async fn sync_worker(
         }
         if eng.is_paused() {
             eng.set_status(&key, &bucket, &folder, FolderMode::Sync, "paused", None, None);
+            eng.cycle_report(&key, false, false);
             continue;
         }
 
@@ -453,14 +522,29 @@ async fn sync_worker(
         eng.set_status(&key, &bucket, &folder, FolderMode::Sync, "syncing", None, None);
 
         let cfg = eng.cfg_snapshot();
-        let result = run_one_bisync(&eng, &cfg, &bucket, &folder, &key).await;
+        let result = run_one_bisync(&cfg, &bucket, &folder, &key).await;
 
         eng.busy.lock().unwrap().remove(&key);
         eng.cooldown.lock().unwrap().insert(key.clone(), Instant::now());
 
         match result {
-            Ok(detail) => {
-                eng.set_status(&key, &bucket, &folder, FolderMode::Sync, "idle", Some(detail), None);
+            Ok(rep) => {
+                if rep.baseline {
+                    eng.notify(
+                        "Bucket Drive — baseline",
+                        &format!("{}/{}: primeira sincronização concluída.", bucket.name, folder),
+                    );
+                }
+                if rep.conflicts {
+                    eng.notify(
+                        "Bucket Drive — conflito resolvido",
+                        &format!("{}/{}: conflito resolvido pelo mais recente; perdedor renomeado (.conflictN).", bucket.name, folder),
+                    );
+                }
+                // sucesso com mudanças: só entra no resumo do ciclo (se houver);
+                // fora de ciclo (watcher/manual) é silencioso — a UI mostra o status
+                eng.cycle_report(&key, rep.changed, rep.conflicts);
+                eng.set_status(&key, &bucket, &folder, FolderMode::Sync, "idle", Some(rep.detail), None);
             }
             Err(e) => {
                 let msg = format!("{e:#}");
@@ -473,7 +557,14 @@ async fn sync_worker(
     remove_worker(&eng, &key, &my_stop);
 }
 
-async fn run_one_bisync(eng: &Engine, cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &str) -> Result<String> {
+struct BisyncReport {
+    detail: String,
+    changed: bool,
+    conflicts: bool,
+    baseline: bool,
+}
+
+async fn run_one_bisync(cfg: &AppConfig, bucket: &Bucket, folder: &str, key: &str) -> Result<BisyncReport> {
     let rclone = rclone::find_rclone(&cfg.rclone_path)
         .ok_or_else(|| anyhow::anyhow!("rclone não encontrado (instale ou configure o caminho)"))?;
     let creds = secrets::load(&bucket.id).await?;
@@ -509,23 +600,20 @@ async fn run_one_bisync(eng: &Engine, cfg: &AppConfig, bucket: &Bucket, folder: 
             return Err(anyhow::anyhow!("bisync falhou:\n{}", o.log_tail));
         }
     };
-    if resync.is_some() {
+    let baseline = resync.is_some();
+    if baseline {
         config::mark_baseline(key);
-        eng.notify("Bucket Drive — baseline", &format!("{}/{}: primeira sincronização concluída.", bucket.name, folder));
     }
-    if outcome.conflicts {
-        eng.notify(
-            "Bucket Drive — conflito resolvido",
-            &format!("{}/{}: conflito resolvido pelo mais recente; perdedor renomeado (.conflictN).", bucket.name, folder),
-        );
-        return Ok("conflitos resolvidos (newer)".into());
-    }
-    if outcome.changed {
-        eng.notify("Bucket Drive — sync concluído", &format!("{}/{}: mudanças sincronizadas.", bucket.name, folder));
-        Ok("sincronizado".into())
+    let detail = if baseline {
+        "baseline estabelecido".to_string()
+    } else if outcome.conflicts {
+        "conflitos resolvidos (newer)".to_string()
+    } else if outcome.changed {
+        "sincronizado".to_string()
     } else {
-        Ok("sem mudanças".into())
-    }
+        "sem mudanças".to_string()
+    };
+    Ok(BisyncReport { detail, changed: outcome.changed, conflicts: outcome.conflicts, baseline })
 }
 
 async fn mount_worker(

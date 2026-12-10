@@ -92,5 +92,8 @@ para dezenas de pastas).
 - Mount + edição offline não é suportado pelo VFS full da mesma forma que sync
   (mount escreve no cache e sobe ao fechar o arquivo; sem rede, o comportamento é do
   rclone). Para trabalho offline pesado, usar modo sync.
-- Notificação de "sync concluído" só quando houve mudanças (evita ruído do poll).
+- Notificações: erro e conflito notificam na hora (por pasta); baseline notifica uma vez;
+  sucesso com mudanças só entra no **resumo do ciclo de poll** (1 notificação agregada,
+  e apenas se algo mudou). Sync quieto = silêncio. Watcher/manual fora de ciclo: sem
+  notificação de sucesso (a UI mostra status/última sync).
 - Sem single-instance lock ainda (duas instâncias = dois trays; evitar).
