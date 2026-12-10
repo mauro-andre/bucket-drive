@@ -80,6 +80,8 @@ pub struct AddBucketPayload {
     pub bucket: String,
     pub access_key: String,
     pub secret_key: String,
+    #[serde(default)]
+    pub local_path: String,
 }
 
 #[tauri::command]
@@ -101,6 +103,7 @@ pub async fn add_bucket(eng: Eng<'_>, payload: AddBucketPayload) -> Result<Bucke
         region: payload.region.trim().to_string(),
         endpoint: payload.endpoint.trim().to_string(),
         bucket: payload.bucket.trim().to_string(),
+        local_path: payload.local_path.trim().to_string(),
         folders: Default::default(),
     };
     let creds = secrets::Credentials {
@@ -118,6 +121,26 @@ pub async fn add_bucket(eng: Eng<'_>, payload: AddBucketPayload) -> Result<Bucke
         config::save(&cfg).map_err(errstr)?;
     }
     Ok(bucket)
+}
+
+#[tauri::command]
+pub fn set_bucket_local_path(eng: Eng<'_>, bucket_id: String, local_path: String) -> Result<(), String> {
+    {
+        let mut cfg = eng.cfg.lock().unwrap();
+        let bucket = cfg
+            .buckets
+            .iter_mut()
+            .find(|b| b.id == bucket_id)
+            .ok_or_else(|| "bucket não encontrado".to_string())?;
+        bucket.local_path = local_path.trim().to_string();
+        config::save(&cfg).map_err(errstr)?;
+    }
+    // raiz mudou: derruba workers do bucket e invalida baselines
+    // (o próximo sync re-estabelece o baseline na nova raiz)
+    eng.stop_bucket_workers(&bucket_id);
+    config::clear_baselines(&bucket_id);
+    eng.reconcile();
+    Ok(())
 }
 
 #[tauri::command]
@@ -223,7 +246,7 @@ pub fn open_local(eng: Eng<'_>, bucket_id: Option<String>) -> Result<(), String>
                 .iter()
                 .find(|b| b.id == id)
                 .ok_or_else(|| "bucket não encontrado".to_string())?;
-            config::expand_tilde(&cfg.local_root).join(config::sanitize_name(&bucket.name))
+            config::bucket_root(&cfg, bucket)
         }
         None => config::expand_tilde(&cfg.local_root),
     };

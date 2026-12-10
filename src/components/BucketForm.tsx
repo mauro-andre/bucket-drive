@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import type { AddBucketPayload, Bucket } from "../types";
 
@@ -28,6 +29,7 @@ export default function BucketForm({
     bucket: "",
     accessKey: "",
     secretKey: "",
+    localPath: "",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +88,31 @@ export default function BucketForm({
           <div className="col-span-2">
             <label className={label}>Bucket</label>
             <input className={input} value={form.bucket} onChange={set("bucket")} placeholder="mauro-documentos" required />
+          </div>
+          <div className="col-span-2">
+            <label className={label}>Pasta local (raiz deste bucket)</label>
+            <div className="flex gap-2">
+              <input
+                className={input}
+                value={form.localPath}
+                onChange={set("localPath")}
+                placeholder={`vazio = ~/BucketDrive/${form.name || "<nome>"}`}
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const sel = await open({ directory: true, multiple: false, title: "Escolher pasta local do bucket" });
+                  if (typeof sel === "string") setForm((f) => ({ ...f, localPath: sel }));
+                }}
+                className="shrink-0 rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
+              >
+                Escolher…
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">
+              Qualquer pasta serve — a estrutura do bucket fica dentro dela. Se já tiver arquivos, o primeiro sync
+              faz merge pelo mais recente.
+            </p>
           </div>
           <div className="col-span-2">
             <label className={label}>Access key</label>

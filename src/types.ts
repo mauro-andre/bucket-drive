@@ -12,6 +12,7 @@ export interface Bucket {
   region: string;
   endpoint: string;
   bucket: string;
+  localPath: string;
   folders: Record<string, FolderSetting>;
 }
 
@@ -57,6 +58,7 @@ export interface AddBucketPayload {
   bucket: string;
   accessKey: string;
   secretKey: string;
+  localPath: string;
 }
 
 export interface SettingsPayload {

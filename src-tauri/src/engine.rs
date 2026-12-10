@@ -154,6 +154,16 @@ impl Engine {
         }
     }
 
+    pub fn stop_bucket_workers(&self, bucket_id: &str) {
+        let prefix = format!("{bucket_id}/");
+        let workers = self.workers.lock().unwrap();
+        for (key, w) in workers.iter() {
+            if key.starts_with(&prefix) {
+                let _ = w.stop.send(true);
+            }
+        }
+    }
+
     pub fn trigger_all_sync(&self) {
         let workers = self.workers.lock().unwrap();
         for w in workers.values() {

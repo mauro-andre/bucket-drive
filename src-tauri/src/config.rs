@@ -26,6 +26,9 @@ pub struct Bucket {
     #[serde(default)]
     pub endpoint: String,
     pub bucket: String,
+    /// Raiz local escolhida pelo usuário; vazio = <localRoot>/<name>.
+    #[serde(default)]
+    pub local_path: String,
     #[serde(default)]
     pub folders: BTreeMap<String, FolderSetting>,
 }
@@ -87,11 +90,18 @@ pub fn expand_tilde(p: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
-/// Pasta local de um par bucket/pasta: <localRoot>/<bucket.name>/<folder>
+/// Raiz local do bucket: pasta escolhida pelo usuário ou <localRoot>/<nome>.
+pub fn bucket_root(cfg: &AppConfig, bucket: &Bucket) -> PathBuf {
+    if bucket.local_path.trim().is_empty() {
+        expand_tilde(&cfg.local_root).join(sanitize_name(&bucket.name))
+    } else {
+        expand_tilde(bucket.local_path.trim())
+    }
+}
+
+/// Pasta local de um par bucket/pasta: <raiz do bucket>/<folder>
 pub fn local_folder(cfg: &AppConfig, bucket: &Bucket, folder: &str) -> PathBuf {
-    expand_tilde(&cfg.local_root)
-        .join(sanitize_name(&bucket.name))
-        .join(folder)
+    bucket_root(cfg, bucket).join(folder)
 }
 
 pub fn sanitize_name(s: &str) -> String {
@@ -135,10 +145,21 @@ pub fn load_baselines() -> BTreeMap<String, bool> {
 pub fn mark_baseline(key: &str) {
     let mut b = load_baselines();
     b.insert(key.to_string(), true);
+    save_baselines(&b);
+}
+
+/// Invalida os baselines de um bucket (ex.: raiz local mudou).
+pub fn clear_baselines(bucket_id: &str) {
+    let mut b = load_baselines();
+    b.retain(|k, _| !k.starts_with(&format!("{bucket_id}/")));
+    save_baselines(&b);
+}
+
+fn save_baselines(b: &BTreeMap<String, bool>) {
     if let Some(dir) = baselines_file().parent() {
         let _ = fs::create_dir_all(dir);
     }
-    let _ = fs::write(baselines_file(), serde_json::to_string_pretty(&b).unwrap_or_default());
+    let _ = fs::write(baselines_file(), serde_json::to_string_pretty(b).unwrap_or_default());
 }
 
 pub fn dir_is_empty(p: &Path) -> bool {

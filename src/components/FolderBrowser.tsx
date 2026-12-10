@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import type { Bucket, FolderInfo, FolderMode, FolderStatus } from "../types";
 import StatusBadge from "./StatusBadge";
+import LocalPathEditor from "./LocalPathEditor";
 
 function fmtTime(iso: string | null): string {
   if (!iso) return "—";
@@ -13,14 +14,19 @@ export default function FolderBrowser({
   bucket,
   statuses,
   localRoot,
+  onReload,
 }: {
   bucket: Bucket;
   statuses: Record<string, FolderStatus>;
   localRoot: string;
+  onReload: () => void;
 }) {
   const [folders, setFolders] = useState<FolderInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showPathEditor, setShowPathEditor] = useState(false);
+
+  const resolvedRoot = bucket.localPath?.trim() || `${localRoot}/${bucket.name}`;
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -68,7 +74,14 @@ export default function FolderBrowser({
           <h2 className="text-lg font-semibold text-zinc-100">{bucket.name}</h2>
           <p className="mt-0.5 text-xs text-zinc-500">
             {bucket.provider} · {bucket.bucket}
-            {bucket.region ? ` · ${bucket.region}` : ""} · local: {localRoot}/{bucket.name}
+            {bucket.region ? ` · ${bucket.region}` : ""} · local: {resolvedRoot}
+            <button
+              onClick={() => setShowPathEditor(true)}
+              className="ml-2 rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:bg-zinc-800"
+              title="Mudar pasta local deste bucket"
+            >
+              ✎ mudar
+            </button>
           </p>
         </div>
         <div className="flex gap-2">
@@ -169,6 +182,20 @@ export default function FolderBrowser({
           </tbody>
         </table>
       </div>
+
+      {showPathEditor && (
+        <LocalPathEditor
+          bucketId={bucket.id}
+          bucketName={bucket.name}
+          current={bucket.localPath ?? ""}
+          defaultPath={`${localRoot}/${bucket.name}`}
+          onClose={() => setShowPathEditor(false)}
+          onSaved={() => {
+            onReload();
+            refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

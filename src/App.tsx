@@ -159,7 +159,12 @@ export default function App() {
 
         <main className="flex-1 overflow-hidden">
           {selected ? (
-            <FolderBrowser bucket={selected} statuses={statuses} localRoot={config?.localRoot ?? "~/BucketDrive"} />
+            <FolderBrowser
+              bucket={selected}
+              statuses={statuses}
+              localRoot={config?.localRoot ?? "~/BucketDrive"}
+              onReload={reload}
+            />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
               <p className="text-4xl">🪣</p>

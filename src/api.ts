@@ -16,6 +16,8 @@ export const api = {
   saveSettings: (payload: SettingsPayload) => invoke<void>("save_settings", { payload }),
   listBuckets: () => invoke<Bucket[]>("list_buckets"),
   addBucket: (payload: AddBucketPayload) => invoke<Bucket>("add_bucket", { payload }),
+  setBucketLocalPath: (bucketId: string, localPath: string) =>
+    invoke<void>("set_bucket_local_path", { bucketId, localPath }),
   removeBucket: (bucketId: string) => invoke<void>("remove_bucket", { bucketId }),
   listFolders: (bucketId: string) => invoke<FolderInfo[]>("list_folders", { bucketId }),
   setFolder: (bucketId: string, folder: string, enabled: boolean, mode: FolderMode) =>

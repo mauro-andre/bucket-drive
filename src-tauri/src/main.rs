@@ -15,6 +15,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let cfg = config::load();
             let engine = engine::Engine::new(app.handle().clone(), cfg);
@@ -72,6 +73,7 @@ fn main() {
             commands::save_settings,
             commands::list_buckets,
             commands::add_bucket,
+            commands::set_bucket_local_path,
             commands::remove_bucket,
             commands::list_folders,
             commands::set_folder,

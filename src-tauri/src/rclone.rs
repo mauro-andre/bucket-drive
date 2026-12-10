@@ -2,7 +2,7 @@
 //! (RCLONE_CONFIG=/dev/null) e recebe o remote por env vars RCLONE_CONFIG_* —
 //! credenciais nunca aparecem em argv nem em disco.
 
-use crate::config::{Bucket, FolderMode};
+use crate::config::Bucket;
 use crate::secrets::Credentials;
 use anyhow::{anyhow, Context, Result};
 use std::path::{Path, PathBuf};
