@@ -77,6 +77,26 @@ modules:
           - sed -i 's/-Werror//g' configure
           - sed -i '1a HAVE_VALGRIND_TRUE="#"\nHAVE_VALGRIND_FALSE=""\nINTROSPECTION_TEN_TRUE="#"\nINTROSPECTION_TEN_FALSE=""' configure
 
+  - name: libindicator
+    buildsystem: autotools
+    build-options:
+      cflags: -std=gnu11 -Wno-error
+      cxxflags: -std=gnu11 -Wno-error
+    config-opts:
+      - --with-gtk=3
+      - --disable-introspection
+      - --disable-vala
+      - --disable-tests
+      - --disable-gtk-doc
+    sources:
+      - type: archive
+        url: https://launchpad.net/libindicator/12.10/12.10.0/+download/libindicator-12.10.0.tar.gz
+        sha256: dd8e5cb40407da9c837793af5c9e62e73c2054525733c7cd654c387bb010c2e4
+      - type: shell
+        commands:
+          - sed -i 's/-Werror//g' configure
+          - sed -i '1a HAVE_VALGRIND_TRUE="#"\nHAVE_VALGRIND_FALSE=""\nINTROSPECTION_TEN_TRUE="#"\nINTROSPECTION_TEN_FALSE=""' configure
+
   - name: libappindicator
     buildsystem: autotools
     build-options:
