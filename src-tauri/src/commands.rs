@@ -298,115 +298,185 @@ pub struct SetFolderResult {
     pub deactivated: Vec<String>,
 }
 
+fn parse_option(option: &str) -> Result<Option<FolderSetting>, String> {
+    match option {
+        "off" => Ok(None),
+        "sync-folder" => Ok(Some(FolderSetting::new(FolderMode::Sync, FolderScope::Folder))),
+        "sync-subtree" => Ok(Some(FolderSetting::new(FolderMode::Sync, FolderScope::Subtree))),
+        "mount-folder" => Ok(Some(FolderSetting::new(FolderMode::Mount, FolderScope::Folder))),
+        "mount-subtree" => Ok(Some(FolderSetting::new(FolderMode::Mount, FolderScope::Subtree))),
+        _ => Err("opção inválida".into()),
+    }
+}
+
+struct Applied {
+    changed: bool,
+    wipe_local: bool,
+    deactivated: Vec<String>,
+}
+
+/// Aplica a opção a um nó com todas as validações (R1–R5, C1).
+/// Muta o bucket; o salvamento da config fica por conta do chamador.
+fn apply_one(cfg: &AppConfig, bucket: &mut Bucket, relpath: &str, new: &Option<FolderSetting>) -> Result<Applied, String> {
+    let old = bucket.folders.get(relpath).cloned();
+    if let Some(ns) = new {
+        if let Some(anc) = config::covered_by(&bucket.folders, relpath) {
+            return Err(format!("coberto por '{anc}'"));
+        }
+        if ns.mode == FolderMode::Mount && config::has_active_descendants(&bucket.folders, relpath) {
+            return Err("mount não pode ter pastas ativas dentro — desative os descendentes primeiro".into());
+        }
+        // C1: sync → mount exige pasta local vazia
+        if old.as_ref().map(|o| o.mode == FolderMode::Sync).unwrap_or(false) && ns.mode == FolderMode::Mount {
+            let local = config::local_folder(cfg, bucket, relpath);
+            if !config::dir_is_empty(&local) {
+                return Err(format!(
+                    "pasta local '{}' não está vazia — mount exige pasta vazia (os dados estão seguros no bucket)",
+                    local.display()
+                ));
+            }
+        }
+    }
+    // R3: subtree desativa descendentes ativos
+    let mut deactivated = Vec::new();
+    if let Some(ns) = new {
+        if ns.scope == FolderScope::Subtree {
+            for d in config::active_descendants(&bucket.folders, relpath) {
+                bucket.folders.remove(&d);
+                deactivated.push(d);
+            }
+        }
+    }
+    let changed = match (&old, new) {
+        (Some(o), Some(n)) => o.mode != n.mode || o.scope != n.scope,
+        _ => false,
+    };
+    let wipe_local = old.as_ref().map(|o| o.mode == FolderMode::Mount).unwrap_or(false)
+        && new.as_ref().map(|n| n.mode == FolderMode::Sync).unwrap_or(false);
+    match new {
+        Some(ns) => {
+            bucket.folders.insert(relpath.to_string(), ns.clone());
+        }
+        None => {
+            bucket.folders.remove(relpath);
+        }
+    }
+    Ok(Applied { changed, wipe_local, deactivated })
+}
+
+async fn post_apply(eng: &Engine, cfg: &AppConfig, bucket_id: &str, relpath: &str, applied: &Applied, turned_off: bool) {
+    let key = key_of(bucket_id, relpath);
+    // restart seguro: espera o worker antigo sair ANTES de subir o novo
+    if applied.changed || applied.wipe_local {
+        eng.stop_worker(&key).await;
+    }
+    if applied.wipe_local {
+        if let Some(bucket) = cfg.buckets.iter().find(|b| b.id == bucket_id) {
+            let local = config::local_folder(cfg, bucket, relpath);
+            if local.exists() {
+                let _ = std::fs::remove_dir_all(&local);
+            }
+            let _ = std::fs::create_dir_all(&local);
+        }
+    }
+    if applied.changed || applied.wipe_local || turned_off {
+        config::clear_baseline(&key);
+    }
+}
+
 /// option: off | sync-folder | sync-subtree | mount-folder | mount-subtree
 #[tauri::command]
 pub async fn set_folder(eng: Eng<'_>, bucket_id: String, relpath: String, option: String) -> Result<SetFolderResult, String> {
-    let new: Option<FolderSetting> = match option.as_str() {
-        "off" => None,
-        "sync-folder" => Some(FolderSetting::new(FolderMode::Sync, FolderScope::Folder)),
-        "sync-subtree" => Some(FolderSetting::new(FolderMode::Sync, FolderScope::Subtree)),
-        "mount-folder" => Some(FolderSetting::new(FolderMode::Mount, FolderScope::Folder)),
-        "mount-subtree" => Some(FolderSetting::new(FolderMode::Mount, FolderScope::Subtree)),
-        _ => return Err("opção inválida".into()),
-    };
+    let new = parse_option(&option)?;
     if relpath.split('/').any(|p| p == "..") {
         return Err("caminho inválido".into());
     }
     let turned_off = new.is_none();
-    let key = key_of(&bucket_id, &relpath);
-
-    let (_old, changed, deactivated, wipe_local) = {
+    let snapshot = eng.cfg_snapshot();
+    let applied = {
         let mut cfg = eng.cfg.lock().unwrap();
-        let bi = cfg
-            .buckets
-            .iter()
-            .find(|b| b.id == bucket_id)
-            .ok_or_else(|| "bucket não encontrado".to_string())?;
-        let old = bi.folders.get(&relpath).cloned();
-
-        if let Some(ns) = &new {
-            // R1/R4: ancestral ativo cobre/bloqueia
-            if let Some(anc) = config::covered_by(&bi.folders, &relpath) {
-                return Err(format!("'{relpath}' está coberto por '{anc}' — desative o ancestral primeiro"));
-            }
-            // R4: mount não pode ter descendentes ativos
-            if ns.mode == FolderMode::Mount && config::has_active_descendants(&bi.folders, &relpath) {
-                return Err("mount não pode ter pastas ativas dentro — desative os descendentes primeiro".into());
-            }
-            // C1: sync → mount exige pasta local vazia
-            if old.as_ref().map(|o| o.mode == FolderMode::Sync).unwrap_or(false) && ns.mode == FolderMode::Mount {
-                let local = config::local_folder(&cfg, bi, &relpath);
-                if !config::dir_is_empty(&local) {
-                    return Err(format!(
-                        "a pasta local '{}' não está vazia — mount exige pasta vazia. Esvazie-a (os dados estão seguros no bucket) e tente de novo.",
-                        local.display()
-                    ));
-                }
-            }
-        }
-
         let bucket = cfg
             .buckets
             .iter_mut()
             .find(|b| b.id == bucket_id)
             .ok_or_else(|| "bucket não encontrado".to_string())?;
+        let a = apply_one(&snapshot, bucket, &relpath, &new)?;
+        config::save(&cfg).map_err(errstr)?;
+        a
+    };
+    post_apply(&eng, &snapshot, &bucket_id, &relpath, &applied, turned_off).await;
+    eng.reconcile();
+    Ok(SetFolderResult { deactivated: applied.deactivated })
+}
 
-        // R3: ativar subtree desativa descendentes ativos atomicamente
-        let mut deactivated = Vec::new();
-        if let Some(ns) = &new {
-            if ns.scope == FolderScope::Subtree {
-                for d in config::active_descendants(&bucket.folders, &relpath) {
-                    bucket.folders.remove(&d);
-                    deactivated.push(d);
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkProblem {
+    pub relpath: String,
+    pub message: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkResult {
+    pub applied: Vec<String>,
+    pub deactivated: Vec<String>,
+    pub problems: Vec<BulkProblem>,
+}
+
+/// Aplicação em lote: processa rasos-primeiro (pais antes de filhos) para que
+/// as regras de cobertura decidam conflitos de forma determinística.
+#[tauri::command]
+pub async fn set_folders_bulk(eng: Eng<'_>, bucket_id: String, relpaths: Vec<String>, option: String) -> Result<BulkResult, String> {
+    let new = parse_option(&option)?;
+    if relpaths.iter().any(|p| p.split('/').any(|x| x == "..")) {
+        return Err("caminho inválido".into());
+    }
+    let turned_off = new.is_none();
+    let snapshot = eng.cfg_snapshot();
+
+    let mut paths = relpaths;
+    paths.sort_by_key(|p| (p.matches('/').count(), p.clone()));
+    paths.dedup();
+
+    // opção que cobre descendentes: filho selecionado junto do pai é redundante
+    let covers = new.as_ref().map(|n| n.scope == FolderScope::Subtree).unwrap_or(false);
+
+    let mut applied_list = Vec::new();
+    let mut deactivated_all = Vec::new();
+    let mut problems = Vec::new();
+    let mut post: Vec<(String, Applied)> = Vec::new();
+    {
+        let mut cfg = eng.cfg.lock().unwrap();
+        let bucket = cfg
+            .buckets
+            .iter_mut()
+            .find(|b| b.id == bucket_id)
+            .ok_or_else(|| "bucket não encontrado".to_string())?;
+        for p in &paths {
+            if covers && paths.iter().any(|other| other != p && config::is_ancestor(other, p)) {
+                problems.push(BulkProblem {
+                    relpath: p.clone(),
+                    message: "coberto por outro item da seleção".into(),
+                });
+                continue;
+            }
+            match apply_one(&snapshot, bucket, p, &new) {
+                Ok(a) => {
+                    applied_list.push(p.clone());
+                    deactivated_all.extend(a.deactivated.iter().cloned());
+                    post.push((p.clone(), a));
                 }
-            }
-        }
-
-        let changed = match (&old, &new) {
-            (Some(o), Some(n)) => o.mode != n.mode || o.scope != n.scope,
-            _ => false,
-        };
-        // C2: mount → sync recria a pasta local a partir do bucket
-        let wipe_local = old.as_ref().map(|o| o.mode == FolderMode::Mount).unwrap_or(false)
-            && new.as_ref().map(|n| n.mode == FolderMode::Sync).unwrap_or(false);
-
-        match new {
-            Some(ns) => {
-                bucket.folders.insert(relpath.clone(), ns);
-            }
-            None => {
-                bucket.folders.remove(&relpath);
+                Err(e) => problems.push(BulkProblem { relpath: p.clone(), message: e }),
             }
         }
         config::save(&cfg).map_err(errstr)?;
-        (old, changed, deactivated, wipe_local)
-    };
-
-    // restart seguro: espera o worker antigo sair ANTES de subir o novo
-    // (evita dois bisync no mesmo par / corrida de lock)
-    if changed || wipe_local {
-        eng.stop_worker(&key).await;
     }
-    if wipe_local {
-        let cfg = eng.cfg_snapshot();
-        if let Some(bucket) = cfg.buckets.iter().find(|b| b.id == bucket_id) {
-            let local = config::local_folder(&cfg, bucket, &relpath);
-            if local.exists() {
-                std::fs::remove_dir_all(&local).map_err(|e| e.to_string())?;
-            }
-            std::fs::create_dir_all(&local).map_err(|e| e.to_string())?;
-        }
-    }
-    if changed || wipe_local {
-        config::clear_baseline(&key);
-    }
-    // desligar limpa o baseline: religar depois = baseline novo (sem erro falso
-    // de "pasta não existe" se o usuário tiver apagado/movido a pasta local)
-    if turned_off {
-        config::clear_baseline(&key);
+    for (p, a) in &post {
+        post_apply(&eng, &snapshot, &bucket_id, p, a, turned_off).await;
     }
     eng.reconcile();
-    Ok(SetFolderResult { deactivated })
+    Ok(BulkResult { applied: applied_list, deactivated: deactivated_all, problems })
 }
 
 #[tauri::command]

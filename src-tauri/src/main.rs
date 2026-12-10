@@ -82,6 +82,7 @@ fn main() {
             commands::remove_bucket,
             commands::list_folders,
             commands::set_folder,
+            commands::set_folders_bulk,
             commands::sync_now,
             commands::get_statuses,
             commands::toggle_pause,

@@ -3,6 +3,7 @@ import type {
   AddBucketPayload,
   AppConfig,
   Bucket,
+  BulkResult,
   FolderOption,
   FolderStatus,
   ListFoldersResponse,
@@ -24,6 +25,8 @@ export const api = {
     invoke<ListFoldersResponse>("list_folders", { bucketId, subpath }),
   setFolder: (bucketId: string, relpath: string, option: FolderOption) =>
     invoke<SetFolderResult>("set_folder", { bucketId, relpath, option }),
+  setFoldersBulk: (bucketId: string, relpaths: string[], option: FolderOption) =>
+    invoke<BulkResult>("set_folders_bulk", { bucketId, relpaths, option }),
   syncNow: (bucketId: string, folder: string) => invoke<void>("sync_now", { bucketId, folder }),
   getStatuses: () => invoke<FolderStatus[]>("get_statuses"),
   togglePause: () => invoke<boolean>("toggle_pause"),

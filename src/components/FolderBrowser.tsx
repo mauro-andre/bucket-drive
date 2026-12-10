@@ -37,6 +37,9 @@ export default function FolderBrowser({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkOption, setBulkOption] = useState<FolderOption>("sync-subtree");
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [showPathEditor, setShowPathEditor] = useState(false);
@@ -75,11 +78,71 @@ export default function FolderBrowser({
     setLevels({});
     setFilesCount({});
     setExpanded(new Set());
+    setSelected(new Set());
     setError(null);
     setToast(null);
     loadLevel("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bucket.id]);
+
+  function toggleSelect(relpath: string) {
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(relpath)) n.delete(relpath);
+      else n.add(relpath);
+      return n;
+    });
+  }
+
+  const allNodes: TreeNode[] = Object.values(levels).flat();
+  const rootDirs = (levels[""] ?? []).filter((n) => n.relpath !== ROOT && !n.coveredBy);
+  const allSelected = rootDirs.length > 0 && rootDirs.every((n) => selected.has(n.relpath));
+
+  function selectAll() {
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (allSelected) rootDirs.forEach((d) => n.delete(d.relpath));
+      else rootDirs.forEach((d) => n.add(d.relpath));
+      return n;
+    });
+  }
+
+  async function applyBulk() {
+    const paths = [...selected];
+    const nodes = paths
+      .map((p) => allNodes.find((n) => n.relpath === p))
+      .filter((n): n is TreeNode => n !== undefined);
+    const warns: string[] = [];
+    if (bulkOption === "sync-subtree" && paths.includes(ROOT)) {
+      warns.push("• A RAIZ em sync completo baixa o bucket INTEIRO.");
+    }
+    if ((bulkOption === "sync-subtree" || bulkOption === "mount-subtree") && nodes.some((n) => n.hasActiveDescendants)) {
+      warns.push("• Pastas ativas dentro das selecionadas serão DESATIVADAS (cobertura).");
+    }
+    if (bulkOption.startsWith("sync") && nodes.some((n) => n.setting?.mode === "mount")) {
+      warns.push("• Mounts convertidos para sync: pasta local recriada a partir do bucket (cache local apagado).");
+    }
+    if (warns.length > 0 && !window.confirm(`Aplicar "${OPTIONS.find((o) => o.value === bulkOption)?.label}" a ${paths.length} pasta(s)?\n\n${warns.join("\n")}`)) {
+      return;
+    }
+    setBulkBusy(true);
+    setError(null);
+    try {
+      const res = await api.setFoldersBulk(bucket.id, paths, bulkOption);
+      const parts = [`${res.applied.length} aplicada(s)`];
+      if (res.deactivated.length > 0) parts.push(`${res.deactivated.length} desativada(s) por cobertura`);
+      if (res.problems.length > 0) {
+        parts.push(`${res.problems.length} não aplicada(s): ${res.problems.map((p) => `${p.relpath} (${p.message})`).join("; ")}`);
+      }
+      setToast(parts.join(" · "));
+      setSelected(new Set());
+      refresh();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   function toggle(node: TreeNode) {
     const path = node.relpath;
@@ -158,6 +221,14 @@ export default function FolderBrowser({
           }`}
           style={{ paddingLeft: 8 + depth * 22 }}
         >
+          <input
+            type="checkbox"
+            checked={selected.has(node.relpath)}
+            disabled={covered}
+            onChange={() => toggleSelect(node.relpath)}
+            title={covered ? "Não selecionável: coberto por ancestral" : "Selecionar para ação em lote"}
+            className="h-4 w-4 shrink-0 accent-blue-500 disabled:opacity-40"
+          />
           <button
             onClick={() => toggle(node)}
             className="w-5 shrink-0 text-zinc-500 hover:text-zinc-200"
@@ -298,6 +369,41 @@ export default function FolderBrowser({
 
       <div className="flex-1 overflow-y-auto px-6 py-4">
         {rootNodes === undefined && !error && <p className="text-sm text-zinc-500">Listando pastas do bucket…</p>}
+
+        {rootNodes && rootDirs.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs">
+            <label className="flex cursor-pointer items-center gap-2 text-zinc-300">
+              <input type="checkbox" checked={allSelected} onChange={selectAll} className="h-4 w-4 accent-blue-500" />
+              Selecionar todas (raiz)
+            </label>
+            <span className="text-zinc-500">{selected.size} selecionada(s)</span>
+            {selected.size > 0 && (
+              <>
+                <select
+                  value={bulkOption}
+                  onChange={(e) => setBulkOption(e.target.value as FolderOption)}
+                  className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200"
+                >
+                  {OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={applyBulk}
+                  disabled={bulkBusy}
+                  className="rounded-lg bg-blue-600 px-3 py-1 font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                >
+                  {bulkBusy ? "Aplicando…" : `Aplicar a ${selected.size}`}
+                </button>
+                <button onClick={() => setSelected(new Set())} className="text-zinc-400 hover:text-zinc-200">
+                  Limpar
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         {rootFiles > 0 && (
           <p className="mb-3 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-400">

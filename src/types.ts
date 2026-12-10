@@ -58,6 +58,17 @@ export interface SetFolderResult {
   deactivated: string[];
 }
 
+export interface BulkProblem {
+  relpath: string;
+  message: string;
+}
+
+export interface BulkResult {
+  applied: string[];
+  deactivated: string[];
+  problems: BulkProblem[];
+}
+
 export interface RcloneInfo {
   found: boolean;
   path: string;
