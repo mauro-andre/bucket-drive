@@ -277,27 +277,28 @@ export default function FolderBrowser({
     return (
       <div key={node.relpath}>
         <div
-          className={`flex items-center gap-2 border-t border-zinc-800/60 py-2 pr-2 ${isRoot ? "bg-blue-500/5" : ""} ${
-            covered ? "opacity-50" : ""
-          }`}
-          style={{ paddingLeft: 8 + depth * 22 }}
+          className={`grid grid-cols-[44px_minmax(160px,1fr)_192px_80px_112px_96px_112px] items-center gap-2 border-t border-zinc-800/60 py-2 pl-2 pr-2 ${
+            isRoot ? "bg-blue-500/5" : ""
+          } ${covered ? "opacity-50" : ""}`}
         >
-          <input
-            type="checkbox"
-            checked={selected.has(node.relpath)}
-            disabled={covered}
-            onChange={() => toggleSelect(node.relpath)}
-            title={covered ? "Não selecionável: coberto por ancestral" : "Selecionar para ação em lote"}
-            className="h-4 w-4 shrink-0 accent-blue-500 disabled:opacity-40"
-          />
-          <button
-            onClick={() => toggle(node)}
-            className="w-5 shrink-0 text-zinc-500 hover:text-zinc-200"
-            title={isOpen ? "Recolher" : "Expandir subpastas"}
-          >
-            {isOpen ? "▾" : "▸"}
-          </button>
-          <div className="min-w-[160px] flex-1">
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={selected.has(node.relpath)}
+              disabled={covered}
+              onChange={() => toggleSelect(node.relpath)}
+              title={covered ? "Não selecionável: coberto por ancestral" : "Selecionar para ação em lote"}
+              className="h-4 w-4 accent-blue-500 disabled:opacity-40"
+            />
+            <button
+              onClick={() => toggle(node)}
+              className="w-5 text-zinc-500 hover:text-zinc-200"
+              title={isOpen ? "Recolher" : "Expandir subpastas"}
+            >
+              {isOpen ? "▾" : "▸"}
+            </button>
+          </div>
+          <div style={{ paddingLeft: depth * 22 }}>
             <span className={node.setting ? "text-zinc-100" : "text-zinc-400"}>
               {isRoot ? "🌐 (raiz)" : `📁 ${node.name}`}
             </span>
@@ -330,7 +331,7 @@ export default function FolderBrowser({
                   ? "Opções de mount bloqueadas: há pastas ativas dentro desta"
                   : "Escolha o que fazer com esta pasta"
             }
-            className="w-48 shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 disabled:opacity-50"
+            className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 disabled:opacity-50"
           >
             {OPTIONS.map((o) => (
               <option
@@ -343,16 +344,16 @@ export default function FolderBrowser({
             ))}
           </select>
           <div
-            className="w-20 shrink-0 text-right text-xs text-zinc-400"
+            className="text-right text-xs text-zinc-400"
             title={sz ? `${sz.count} objeto(s)` : undefined}
           >
             {sz ? fmtBytes(sz.bytes) : sizesLoading.has(levelOf(node.relpath)) ? "…" : "—"}
           </div>
-          <div className="w-28 shrink-0">
+          <div>
             <StatusBadge status={node.setting ? st : null} />
           </div>
-          <span className="w-24 shrink-0 text-xs text-zinc-500">{fmtTime(st?.lastSync ?? null)}</span>
-          <div className="w-28 shrink-0 text-right">
+          <span className="text-xs text-zinc-500">{fmtTime(st?.lastSync ?? null)}</span>
+          <div className="text-right">
             {node.setting?.mode === "sync" && (
               <button
                 onClick={() => syncNow(node.relpath)}
@@ -479,33 +480,30 @@ export default function FolderBrowser({
           </p>
         )}
 
-        <div className="min-w-[880px]">
+        <div className="min-w-[860px]">
           {rootNodes && (
-            <div
-              className="flex items-center gap-2 border-b border-zinc-700 pb-2 pr-2 text-xs font-semibold text-zinc-400"
-              style={{ paddingLeft: 8 }}
-            >
-              <span className="w-[52px] shrink-0" />
+            <div className="grid grid-cols-[44px_minmax(160px,1fr)_192px_80px_112px_96px_112px] items-center gap-2 border-b border-zinc-700 pb-2 pl-2 pr-2 text-xs font-semibold text-zinc-400">
+              <span />
               <button
                 onClick={() => cycleSort("name")}
-                className="min-w-[160px] flex-1 text-left hover:text-zinc-100"
+                className="text-left hover:text-zinc-100"
                 title="Ordenar por nome: asc → desc → padrão"
               >
                 Nome{" "}
                 <span className={sort?.key === "name" ? "text-blue-400" : "text-zinc-600"}>{sortArrow("name")}</span>
               </button>
-              <span className="w-48 shrink-0">Modo</span>
+              <span>Modo</span>
               <button
                 onClick={() => cycleSort("size")}
-                className="w-20 shrink-0 text-right hover:text-zinc-100"
+                className="text-right hover:text-zinc-100"
                 title="Ordenar por tamanho: asc → desc → padrão"
               >
                 Tamanho{" "}
                 <span className={sort?.key === "size" ? "text-blue-400" : "text-zinc-600"}>{sortArrow("size")}</span>
               </button>
-              <span className="w-28 shrink-0">Status</span>
-              <span className="w-24 shrink-0">Última sync</span>
-              <span className="w-28 shrink-0" />
+              <span>Status</span>
+              <span>Última sync</span>
+              <span />
             </div>
           )}
 
