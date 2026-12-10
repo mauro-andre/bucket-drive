@@ -1,0 +1,69 @@
+# Submissão ao Flathub — passo a passo
+
+App-id: `io.github.mauro_andre.bucket-drive`
+(o underscore no segmento do meio é o mangling oficial para o username GitHub
+`mauro-andre`; o Flathub demangleia de volta na verificação via login GitHub).
+
+## 1. Preparar o repo do app (já feito)
+
+- [x] Metainfo AppStream bilíngue: `packaging/io.github.mauro_andre.bucket-drive.metainfo.xml`
+- [x] Desktop file: `packaging/io.github.mauro_andre.bucket-drive.desktop`
+- [x] Screenshots: `docs/screenshots/{main,bulk}.png` (gerados via `scripts/screenshot.mjs`)
+- [x] LICENSE MIT
+- [x] Fontes offline: `packaging/flatpak/{cargo,npm}-sources.json`
+- [x] Manifesto: `packaging/flatpak/io.github.mauro_andre.bucket-drive.yml`
+- [ ] **Pinar commit** no source git do manifesto (trocar `branch: main` por
+      `commit: <sha do release>`), para build reprodutível.
+
+## 2. Build local de validação (já feito)
+
+```bash
+toolbox run -c bucket-drive flatpak-builder --user --install --force-clean \
+  --disable-rofiles-fuse --state-dir=../bd-flatpak-state ../bd-flatpak-build \
+  packaging/flatpak/io.github.mauro_andre.bucket-drive.yml
+flatpak run io.github.mauro_andre.bucket-drive
+```
+
+Testar dentro do sandbox: tray, keyring (KWallet), mounts via
+`flatpak-spawn --host` (rclone empacotado, caminho host-side do /app),
+notificações, single-instance.
+
+Lint do Flathub (opcional, recomendado):
+```bash
+flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest \
+  packaging/flatpak/io.github.mauro_andre.bucket-drive.yml
+flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo <repo-ostree>
+```
+
+## 3. Submissão
+
+1. Fork de `flathub/flathub` no GitHub (conta `mauro-andre`).
+2. No fork, criar branch/repo conforme o processo atual:
+   `https://github.com/flathub/flathub/blob/master/CONTRIBUTING.md` —
+   hoje: abrir PR em `flathub/flathub` adicionando o manifesto em
+   `io.github.mauro_andre.bucket-drive.yml` (nome do arquivo = app-id).
+   O bot cria o repo `flathub/io.github.mauro_andre.bucket-drive` após aceite.
+3. No manifesto submetido: source git com `commit` pinado + as fontes offline
+   (cargo/npm-sources.json) commitadas junto no repo do Flathub.
+4. Review: permissões justificadas no PR:
+   - `--filesystem=home`: pastas sync escolhidas livremente pelo usuário;
+   - `--talk-name=org.freedesktop.Flatpak`: mounts FUSE no host (namespace do
+     sandbox não propaga mounts); rclone empacotado, sem dependência de host;
+   - `--talk-name=org.freedesktop.secrets`: credenciais no keyring;
+   - `--share=network`: bisync/lsf falam com S3 de dentro do sandbox;
+   - SNI/Notifications: tray e notificações.
+   - Binário rclone pré-compilado: justificar (artefato oficial upstream MIT,
+     pinado por sha256; build Go offline exigiria vendor de centenas de módulos).
+     Se o review recusar: alternativa é build Go da fonte com extensão golang
+     + vendor, ou dependência de rclone do host (menos preferido).
+5. Após aceite: login em flathub.org → Developer Portal → verificação via
+   **login GitHub** (conta dona do repo `mauro-andre/bucket-drive`).
+6. Build oficial roda no infra do Flathub; app aparece em flathub.org e nos
+   clients (Discover/GNOME Software).
+
+## 4. Manutenção
+
+- Novo release: bump `version` no tauri.conf + metainfo `<release>`, regenerar
+  sources se Cargo.lock/package-lock mudarem, pinar novo commit, PR no repo
+  flathub do app.
+- Screenshots: regenerar com `node scripts/screenshot.mjs` (vite `--mode mock`).

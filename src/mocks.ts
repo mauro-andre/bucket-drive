@@ -180,3 +180,5 @@ async function invoke(cmd: string, args: any): Promise<any> {
 };
 
 console.info("[mock] Tauri internals mockados (VITE_MOCK=1)");
+
+export {};
