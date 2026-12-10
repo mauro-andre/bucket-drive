@@ -80,53 +80,43 @@ modules:
           - sed -i 's/-Werror//g' configure
           - sed -i '1a HAVE_VALGRIND_TRUE="#"\nHAVE_VALGRIND_FALSE=""\nINTROSPECTION_TEN_TRUE="#"\nINTROSPECTION_TEN_FALSE=""' configure
 
-  - name: libindicator
-    buildsystem: autotools
-    build-options:
-      cflags: -std=gnu11 -Wno-error
-      cxxflags: -std=gnu11 -Wno-error
+  # chain Ayatana (fork mantido do stack de indicators Ubuntu; cmake, sem pygtk).
+  # tray-icon dlopena libayatana-appindicator3 primeiro.
+  - name: libayatana-ido
+    buildsystem: cmake-ninja
     config-opts:
-      - --with-gtk=3
-      - --disable-introspection
-      - --disable-vala
-      - --disable-tests
-      - --disable-gtk-doc
+      - -DENABLE_TESTS=OFF
+      - -DENABLE_GTK_DOC=OFF
     sources:
       - type: archive
-        url: https://launchpad.net/libindicator/12.10/12.10.0/+download/libindicator-12.10.0.tar.gz
-        sha256: dd8e5cb40407da9c837793af5c9e62e73c2054525733c7cd654c387bb010c2e4
-      - type: shell
-        commands:
-          - sed -i 's/-Werror//g' configure
-          - sed -i '1a HAVE_VALGRIND_TRUE="#"\nHAVE_VALGRIND_FALSE=""\nINTROSPECTION_TEN_TRUE="#"\nINTROSPECTION_TEN_FALSE=""' configure
-          - sed -i 's/LIBINDICATOR_LIBS+="$LIBM"/LIBINDICATOR_LIBS+=" $LIBM"/' configure
+        url: https://github.com/AyatanaIndicators/libayatana-ido/archive/refs/tags/0.10.4.tar.gz
+        sha256: 0019dfc4b32d63c1392aa264aed2253c1e0c2fb09216f8e2cc269bbfb8bb49b5
 
-  - name: libappindicator
-    buildsystem: autotools
-    build-options:
-      cflags: -std=gnu11 -Wno-error
-      cxxflags: -Wno-error
-      env:
-        # AM_PATH_PYTHON é incondicional, mas python só é usado nos mono tests
-        # (desligados); fake mínimo satisfaz o check de versão
-        PYTHON: /run/build/libappindicator/fake-python3
+  - name: libayatana-indicator
+    buildsystem: cmake-ninja
     config-opts:
-      - --with-gtk=3
-      - --disable-introspection
-      - --disable-mono-tests
-      - --disable-gtk-doc-html
+      - -DENABLE_TESTS=OFF
+      - -DENABLE_GTK_DOC=OFF
+      - -DFLAVOUR_GTK3=ON
+      - -DFLAVOUR_GTK2=OFF
     sources:
       - type: archive
-        url: https://launchpad.net/libappindicator/12.10/12.10.0/+download/libappindicator-12.10.0.tar.gz
-        sha256: d5907c1f98084acf28fd19593cb70672caa0ca1cf82d747ba6f4830d4cc3b49f
-      - type: shell
-        commands:
-          - sed -i 's/-Werror//g' configure
-          - sed -i '1a HAVE_VALGRIND_TRUE="#"\nHAVE_VALGRIND_FALSE=""\nINTROSPECTION_TEN_TRUE="#"\nINTROSPECTION_TEN_FALSE=""' configure
-          - printf '#!/bin/sh\nif [ "$1" = "-c" ]; then case "$2" in *include*) echo /run/build/libappindicator/fake-py-include ;; *) echo 3.12 ;; esac; fi\nexit 0\n' > fake-python3
-          - chmod +x fake-python3
-          - mkdir -p fake-py-include
-          - touch fake-py-include/Python.h
+        url: https://github.com/AyatanaIndicators/libayatana-indicator/archive/refs/tags/0.9.4.tar.gz
+        sha256: a18d3c682e29afd77db24366f8475b26bda22b0e16ff569a2ec71cd6eb4eac95
+
+  - name: libayatana-appindicator
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DENABLE_TESTS=OFF
+      - -DENABLE_GTK_DOC=OFF
+      - -DENABLE_BINDINGS_MONO=OFF
+      - -DENABLE_BINDINGS_VALA=OFF
+      - -DFLAVOUR_GTK3=ON
+      - -DFLAVOUR_GTK2=OFF
+    sources:
+      - type: archive
+        url: https://github.com/AyatanaIndicators/libayatana-appindicator/archive/refs/tags/0.5.94.tar.gz
+        sha256: 884a6bc77994c0b58c961613ca4c4b974dc91aa0f804e70e92f38a542d0d0f90
 
   # rclone: binário oficial upstream (MIT). Compilar Go offline no Flathub exigiria
   # vendor de ~centenas de módulos; o binário oficial pinado por sha256 é a mesma
