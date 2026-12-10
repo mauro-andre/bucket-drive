@@ -297,7 +297,7 @@ export default function FolderBrowser({
           >
             {isOpen ? "▾" : "▸"}
           </button>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[160px] flex-1">
             <span className={node.setting ? "text-zinc-100" : "text-zinc-400"}>
               {isRoot ? "🌐 (raiz)" : `📁 ${node.name}`}
             </span>
@@ -330,7 +330,7 @@ export default function FolderBrowser({
                   ? "Opções de mount bloqueadas: há pastas ativas dentro desta"
                   : "Escolha o que fazer com esta pasta"
             }
-            className="w-52 shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 disabled:opacity-50"
+            className="w-48 shrink-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 disabled:opacity-50"
           >
             {OPTIONS.map((o) => (
               <option
@@ -343,16 +343,16 @@ export default function FolderBrowser({
             ))}
           </select>
           <div
-            className="w-24 shrink-0 text-right text-xs text-zinc-400"
+            className="w-20 shrink-0 text-right text-xs text-zinc-400"
             title={sz ? `${sz.count} objeto(s)` : undefined}
           >
             {sz ? fmtBytes(sz.bytes) : sizesLoading.has(levelOf(node.relpath)) ? "…" : "—"}
           </div>
-          <div className="w-32 shrink-0">
+          <div className="w-28 shrink-0">
             <StatusBadge status={node.setting ? st : null} />
           </div>
-          <span className="w-28 shrink-0 text-xs text-zinc-500">{fmtTime(st?.lastSync ?? null)}</span>
-          <div className="w-24 shrink-0 text-right">
+          <span className="w-24 shrink-0 text-xs text-zinc-500">{fmtTime(st?.lastSync ?? null)}</span>
+          <div className="w-28 shrink-0 text-right">
             {node.setting?.mode === "sync" && (
               <button
                 onClick={() => syncNow(node.relpath)}
@@ -434,7 +434,7 @@ export default function FolderBrowser({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-6 py-4">
+      <div className="flex-1 overflow-auto px-6 py-4">
         {rootNodes === undefined && !error && <p className="text-sm text-zinc-500">Listando pastas do bucket…</p>}
 
         {rootNodes && rootDirs.length > 0 && (
@@ -479,39 +479,41 @@ export default function FolderBrowser({
           </p>
         )}
 
-        {rootNodes && (
-          <div
-            className="flex items-center gap-2 border-b border-zinc-700 pb-2 pr-2 text-xs font-semibold text-zinc-400"
-            style={{ paddingLeft: 8 }}
-          >
-            <span className="w-[52px] shrink-0" />
-            <button
-              onClick={() => cycleSort("name")}
-              className="min-w-0 flex-1 text-left hover:text-zinc-100"
-              title="Ordenar por nome: asc → desc → padrão"
+        <div className="min-w-[880px]">
+          {rootNodes && (
+            <div
+              className="flex items-center gap-2 border-b border-zinc-700 pb-2 pr-2 text-xs font-semibold text-zinc-400"
+              style={{ paddingLeft: 8 }}
             >
-              Nome{" "}
-              <span className={sort?.key === "name" ? "text-blue-400" : "text-zinc-600"}>{sortArrow("name")}</span>
-            </button>
-            <span className="w-52 shrink-0">Modo</span>
-            <button
-              onClick={() => cycleSort("size")}
-              className="w-24 shrink-0 text-right hover:text-zinc-100"
-              title="Ordenar por tamanho: asc → desc → padrão"
-            >
-              Tamanho{" "}
-              <span className={sort?.key === "size" ? "text-blue-400" : "text-zinc-600"}>{sortArrow("size")}</span>
-            </button>
-            <span className="w-32 shrink-0">Status</span>
-            <span className="w-28 shrink-0">Última sync</span>
-            <span className="w-24 shrink-0" />
-          </div>
-        )}
+              <span className="w-[52px] shrink-0" />
+              <button
+                onClick={() => cycleSort("name")}
+                className="min-w-[160px] flex-1 text-left hover:text-zinc-100"
+                title="Ordenar por nome: asc → desc → padrão"
+              >
+                Nome{" "}
+                <span className={sort?.key === "name" ? "text-blue-400" : "text-zinc-600"}>{sortArrow("name")}</span>
+              </button>
+              <span className="w-48 shrink-0">Modo</span>
+              <button
+                onClick={() => cycleSort("size")}
+                className="w-20 shrink-0 text-right hover:text-zinc-100"
+                title="Ordenar por tamanho: asc → desc → padrão"
+              >
+                Tamanho{" "}
+                <span className={sort?.key === "size" ? "text-blue-400" : "text-zinc-600"}>{sortArrow("size")}</span>
+              </button>
+              <span className="w-28 shrink-0">Status</span>
+              <span className="w-24 shrink-0">Última sync</span>
+              <span className="w-28 shrink-0" />
+            </div>
+          )}
 
-        {rootNode && renderRow(rootNode, 0)}
-        {rootNodes && rootNodes.length === 1 && rootFiles === 0 && (
-          <p className="mt-2 text-sm text-zinc-500">Nenhuma pasta encontrada na raiz deste bucket.</p>
-        )}
+          {rootNode && renderRow(rootNode, 0)}
+          {rootNodes && rootNodes.length === 1 && rootFiles === 0 && (
+            <p className="mt-2 text-sm text-zinc-500">Nenhuma pasta encontrada na raiz deste bucket.</p>
+          )}
+        </div>
       </div>
 
       {showPathEditor && (

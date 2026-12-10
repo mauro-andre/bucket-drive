@@ -16,7 +16,7 @@
         "title": "Bucket Drive",
         "width": 1060,
         "height": 720,
-        "minWidth": 780,
+        "minWidth": 1000,
         "minHeight": 540,
         "visible": false,
         "center": true
