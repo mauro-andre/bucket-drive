@@ -86,7 +86,7 @@ modules:
     buildsystem: cmake-ninja
     config-opts:
       - -DENABLE_TESTS=OFF
-      - -DENABLE_GTK_DOC=OFF
+      - -DENABLE_GTKDOC=OFF
     sources:
       - type: archive
         url: https://github.com/AyatanaIndicators/ayatana-ido/archive/refs/tags/0.10.4.tar.gz
@@ -96,7 +96,7 @@ modules:
     buildsystem: cmake-ninja
     config-opts:
       - -DENABLE_TESTS=OFF
-      - -DENABLE_GTK_DOC=OFF
+      - -DENABLE_GTKDOC=OFF
       - -DFLAVOUR_GTK3=ON
       - -DFLAVOUR_GTK2=OFF
     sources:
@@ -108,7 +108,7 @@ modules:
     buildsystem: cmake-ninja
     config-opts:
       - -DENABLE_TESTS=OFF
-      - -DENABLE_GTK_DOC=OFF
+      - -DENABLE_GTKDOC=OFF
       - -DENABLE_BINDINGS_MONO=OFF
       - -DENABLE_BINDINGS_VALA=OFF
       - -DFLAVOUR_GTK3=ON
