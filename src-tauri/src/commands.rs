@@ -32,6 +32,11 @@ pub async fn get_rclone_info(eng: Eng<'_>) -> Result<RcloneInfo, String> {
 }
 
 #[tauri::command]
+pub fn probe(msg: String) {
+    log::error!("PROBE: {msg}");
+}
+
+#[tauri::command]
 pub fn get_config(eng: Eng<'_>) -> AppConfig {
     eng.cfg_snapshot()
 }

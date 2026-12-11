@@ -83,6 +83,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::probe,
             commands::get_rclone_info,
             commands::get_config,
             commands::save_settings,

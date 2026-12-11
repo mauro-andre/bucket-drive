@@ -7,6 +7,19 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // probe de diagnóstico: reporta via backend para o stderr do flatpak run
+      window.addEventListener("error", function (e) {
+        window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke("probe", { msg: "error: " + e.message });
+      });
+      window.addEventListener("DOMContentLoaded", function () {
+        window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke("probe", { msg: "dom-ok" });
+      });
+      setTimeout(function () {
+        var r = document.getElementById("root");
+        window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke("probe", { msg: "root-children: " + (r ? r.children.length : -1) });
+      }, 3000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

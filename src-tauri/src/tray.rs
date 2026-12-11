@@ -30,8 +30,14 @@ pub fn build(app: &AppHandle, lang: &str) -> tauri::Result<()> {
     });
 
     let icon = Image::from_bytes(include_bytes!("../icons/tray-idle.png"))?;
+    // o tray-icon grava o PNG num temp dir e aponta o theme path do SNI para ele;
+    // em sandbox o /tmp é privado e o KDE do host não lê → ícone invisível.
+    // Usa dir compartilhado via --filesystem=home.
+    let icon_dir = crate::config::state_dir().join("tray-icons");
+    let _ = std::fs::create_dir_all(&icon_dir);
     let _tray: TrayIcon = TrayIconBuilder::with_id("main")
         .icon(icon)
+        .with_temp_dir_path(icon_dir)
         .tooltip(format!("Bucket Drive — {}", tr(lang, "stateIdle", &[])))
         .menu(&menu)
         .show_menu_on_left_click(true)
