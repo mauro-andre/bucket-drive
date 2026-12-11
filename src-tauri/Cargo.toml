@@ -1,6 +1,6 @@
 [package]
 name = "bucket-drive"
-version = "0.0.1"
+version = "0.0.2"
 description = "Tray app que sincroniza pastas locais com buckets S3 via rclone"
 authors = ["mauro"]
 edition = "2021"

@@ -44,6 +44,11 @@
   <developer_name>Mauro Andre</developer_name>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.0.2" date="2026-12-11">
+      <description>
+        <p>Fix: local root paths returned as /home/... by the folder picker are normalized to /var/home/... inside the Flatpak sandbox on ostree systems (sync previously downloaded into a private sandbox path). App version now shown in Settings.</p>
+      </description>
+    </release>
     <release version="0.0.1" date="2026-12-10">
       <description>
         <p>First public release: tray app, multi-bucket config, folder tree with per-folder sync/mount modes, bulk actions, sizes, EN/pt-BR.</p>

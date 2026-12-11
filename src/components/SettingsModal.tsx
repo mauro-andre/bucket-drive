@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { api } from "../api";
 import { useT } from "../i18n";
 import type { AppConfig, Lang } from "../types";
@@ -20,6 +21,11 @@ export default function SettingsModal({
   const [language, setLanguage] = useState<Lang>(config.language);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    getVersion().then(setAppVersion).catch(() => {});
+  }, []);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -100,6 +106,9 @@ export default function SettingsModal({
             {t("save")}
           </button>
         </div>
+        {appVersion && (
+          <p className="mt-4 text-center text-xs text-zinc-600">Bucket Drive v{appVersion}</p>
+        )}
       </form>
     </div>
   );
