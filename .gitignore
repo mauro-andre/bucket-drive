@@ -4,4 +4,5 @@ src-tauri/target/
 src-tauri/gen/schemas/
 *.log
 .DS_Store
-.envbuild-dir/
+.env
+build-dir/
