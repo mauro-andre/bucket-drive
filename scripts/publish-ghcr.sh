@@ -28,11 +28,17 @@ PAGES_URL="https://${GITHUB_USERNAME}.github.io/bucket-drive"
 REPO_DIR="${HOME}/.local/share/flatpak/repo"
 STATE_DIR="${HOME}/dev-projects/bd-flatpak-state"
 BUILD_DIR="${HOME}/dev-projects/bd-flatpak-build"
-CREDS="${GITHUB_USERNAME}:${GITHUB_TOKEN}"
 
 if [ "${1:-}" != "--skip-build" ]; then
   echo "==> build flatpak ($VERSION)"
-  flatpak-builder --user --install --force-clean --disable-rofiles-fuse \
+  flatpak-builder --user --install --force-clean --disable-rofiles-fuse --default-branch="$BRANCH" \
+    --state-dir="$STATE_DIR" "$BUILD_DIR" "packaging/flatpak/${APP_ID}.yml"
+fi
+
+# garante o ref stable no repo local (builds antigos podem ter branch master)
+if ! flatpak info --show-ref "${APP_ID}//${BRANCH}" >/dev/null 2>&1; then
+  echo "==> instalando com branch $BRANCH (cache)"
+  flatpak-builder --user --install --disable-rofiles-fuse --default-branch="$BRANCH" \
     --state-dir="$STATE_DIR" "$BUILD_DIR" "packaging/flatpak/${APP_ID}.yml"
 fi
 
@@ -42,24 +48,40 @@ trap 'rm -rf "$OUT"' EXIT
 flatpak build-bundle --oci "$REPO_DIR" "$OUT/oci" "$APP_ID" "$BRANCH"
 
 echo "==> push para $REG:$VERSION e :stable-$ARCH"
-skopeo copy --format oci --dest-creds "$CREDS" "oci:$OUT/oci" "docker://$REG:$VERSION"
-skopeo copy --format oci --dest-creds "$CREDS" "docker://$REG:$VERSION" "docker://$REG:stable-$ARCH"
+# token nunca em argv: authfile temporário 0600
+AUTHFILE="$OUT/auth.json"
+python3 -c 'import base64,json,os,sys; u,t=os.environ["GITHUB_USERNAME"],os.environ["GITHUB_TOKEN"]; open(sys.argv[1],"w").write(json.dumps({"auths":{"ghcr.io":{"auth":base64.b64encode(f"{u}:{t}".encode()).decode()}}}))' "$AUTHFILE"
+chmod 600 "$AUTHFILE"
+skopeo copy --format oci --dest-authfile "$AUTHFILE" "oci:$OUT/oci" "docker://$REG:$VERSION"
+skopeo copy --format oci --dest-authfile "$AUTHFILE" --src-authfile "$AUTHFILE" "docker://$REG:$VERSION" "docker://$REG:stable-$ARCH"
+skopeo copy --format oci --dest-authfile "$AUTHFILE" --src-authfile "$AUTHFILE" "docker://$REG:$VERSION" "docker://$REG:$BRANCH"
 
 echo "==> digest + labels da imagem"
-DIGEST="sha256:$(skopeo inspect --raw --creds "$CREDS" "docker://$REG:$VERSION" | sha256sum | cut -d' ' -f1)"
-META="$(skopeo inspect --config --creds "$CREDS" "docker://$REG:$VERSION")"
+DIGEST="sha256:$(skopeo inspect --raw --authfile "$AUTHFILE" "docker://$REG:$VERSION" | sha256sum | cut -d' ' -f1)"
+META="$(skopeo inspect --config --authfile "$AUTHFILE" "docker://$REG:$VERSION")"
+# o cliente Flatpak exige org.flatpak.metadata no index (sem ele, "Not a flatpak, skip")
+METADATA="$(flatpak info --show-metadata "${APP_ID}//${BRANCH}")"
+DOWNLOAD_SIZE="$(skopeo inspect --raw --authfile "$AUTHFILE" "docker://$REG:$VERSION" | python3 -c 'import json,sys; print(sum(l["size"] for l in json.load(sys.stdin)["layers"]))')"
+INSTALLED_SIZE="$(du -sb "$(flatpak info --show-location "${APP_ID}//${BRANCH}")/files" | cut -f1)"
 
 echo "==> gerando index + flatpakrepo + flatpakref + landing em docs/"
 mkdir -p docs/index
-DIGEST="$DIGEST" META="$META" REG="$REG" PAGES_URL="$PAGES_URL" APP_ID="$APP_ID" \
+DIGEST="$DIGEST" META="$META" METADATA="$METADATA" DOWNLOAD_SIZE="$DOWNLOAD_SIZE" INSTALLED_SIZE="$INSTALLED_SIZE" \
+REG="$REG" PAGES_URL="$PAGES_URL" APP_ID="$APP_ID" \
 BRANCH="$BRANCH" VERSION="$VERSION" ARCH="$ARCH" GITHUB_USERNAME="$GITHUB_USERNAME" \
 python3 - <<'PY'
 import json, os
 meta = json.loads(os.environ["META"])
-labels = meta.get("Labels") or {}
+labels = dict(meta.get("Labels") or {})
+# o export OCI pode não carregar labels; o cliente Flatpak filtra o index por
+# label:org.flatpak.ref:exists=1 e exige org.flatpak.metadata — garantimos aqui
+labels.setdefault("org.flatpak.ref", f"app/{os.environ['APP_ID']}/{os.environ['ARCH']}/{os.environ['BRANCH']}")
+labels.setdefault("org.flatpak.metadata", os.environ["METADATA"])
+labels.setdefault("org.flatpak.installed-size", os.environ["INSTALLED_SIZE"])
+labels.setdefault("org.flatpak.download-size", os.environ["DOWNLOAD_SIZE"])
 arch = {"x86_64": "amd64", "aarch64": "arm64"}[os.environ["ARCH"]]
 image = {
-    "Tags": [os.environ["VERSION"], f"stable-{os.environ['ARCH']}"],
+    "Tags": [os.environ["VERSION"], f"stable-{os.environ['ARCH']}", os.environ["BRANCH"]],
     "Digest": os.environ["DIGEST"],
     "MediaType": "application/vnd.oci.image.manifest.v1+json",
     "OS": meta.get("os", "linux"),
