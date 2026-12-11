@@ -270,18 +270,23 @@ pub fn in_container() -> bool {
 pub fn mount_rclone_path(default: &Path) -> PathBuf {
     if Path::new("/.flatpak-info").exists() {
         if let Ok(id) = std::env::var("FLATPAK_ID") {
-            // user install (~/.local/share/flatpak) ou system (/var/lib/flatpak)
-            let mut candidates = vec![PathBuf::from(format!(
-                "/var/lib/flatpak/app/{id}/current/active/files/bin/rclone"
-            ))];
+            // o sandbox não enxerga o install dir do Flatpak: valida no host
+            let mut candidates = vec![];
             if let Some(home) = dirs::home_dir() {
-                candidates.insert(
-                    0,
-                    home.join(format!(".local/share/flatpak/app/{id}/current/active/files/bin/rclone")),
-                );
+                candidates.push(home.join(format!(
+                    ".local/share/flatpak/app/{id}/current/active/files/bin/rclone"
+                )));
             }
+            candidates.push(PathBuf::from(format!(
+                "/var/lib/flatpak/app/{id}/current/active/files/bin/rclone"
+            )));
             for p in candidates {
-                if p.is_file() {
+                let ok = std::process::Command::new("flatpak-spawn")
+                    .args(["--host", "test", "-f", &p.to_string_lossy()])
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if ok {
                     return p;
                 }
             }
