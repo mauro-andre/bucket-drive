@@ -104,16 +104,20 @@ pub fn detect_language() -> String {
     }
 }
 
+/// Config e state em $HOME fixos, mesmo em sandbox (Flatpak redireciona XDG_*
+/// para .var/app/<id>/): o estado do sync (baselines/locks) precisa ser único
+/// entre métodos de instalação (toolbox/release/flatpak), senão baselines
+/// divergentes conflitam. Credenciais já são compartilhadas via keyring.
 pub fn config_dir() -> PathBuf {
-    dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("~/.config"))
-        .join("bucket-drive")
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("~"))
+        .join(".config/bucket-drive")
 }
 
 pub fn state_dir() -> PathBuf {
-    dirs::state_dir()
-        .unwrap_or_else(|| dirs::config_dir().unwrap_or_else(|| PathBuf::from("~/.config")))
-        .join("bucket-drive")
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("~"))
+        .join(".local/state/bucket-drive")
 }
 
 pub fn config_file() -> PathBuf {
