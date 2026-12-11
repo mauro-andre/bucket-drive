@@ -9,11 +9,13 @@
             "0.0.1",
             "stable-x86_64"
           ],
-          "Digest": "sha256:65de846634198341a8132f4ebfdfaac231cbac6a4690886f3afc96f364c5c743",
+          "Digest": "sha256:bcc07c89e4f5cb68d8fa5d6c3552ec549520de24df1630336decefcaaf7485b8",
           "MediaType": "application/vnd.oci.image.manifest.v1+json",
           "OS": "linux",
           "Architecture": "amd64",
-          "Labels": {}
+          "Labels": {
+            "org.flatpak.ref": "app/io.github.mauro_andre.bucket-drive/x86_64/stable"
+          }
         }
       ],
       "Lists": []
