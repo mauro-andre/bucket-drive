@@ -7,9 +7,10 @@
         {
           "Tags": [
             "0.0.1",
-            "stable-x86_64"
+            "stable-x86_64",
+            "stable"
           ],
-          "Digest": "sha256:bcc07c89e4f5cb68d8fa5d6c3552ec549520de24df1630336decefcaaf7485b8",
+          "Digest": "sha256:5babf6f2edf51f1418c78aa6c3e2029a8dbf4d6adf06af8ea21b20c295ee9e30",
           "MediaType": "application/vnd.oci.image.manifest.v1+json",
           "OS": "linux",
           "Architecture": "amd64",
