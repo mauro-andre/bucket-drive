@@ -89,6 +89,10 @@ após o primeiro push, torne o package **público** (Packages → bucket-drive �
 Package settings → Change visibility), senão outros computadores não conseguem puxar.
 O script tenta fazer isso via API e avisa se precisar do passo manual.
 
+Nota: o GitHub Pages envia `Cache-Control: max-age=600`, então clientes Flatpak
+podem levar até ~10 min para enxergar um index recém-publicado (máquinas que
+nunca instalaram pegam na hora).
+
 ## Flatpak / Flathub
 
 Manifesto em `packaging/flatpak/io.github.mauro_andre.bucket-drive.yml`
