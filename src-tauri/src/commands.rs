@@ -107,7 +107,7 @@ pub async fn add_bucket(eng: Eng<'_>, payload: AddBucketPayload) -> Result<Bucke
         region: payload.region.trim().to_string(),
         endpoint: payload.endpoint.trim().to_string(),
         bucket: payload.bucket.trim().to_string(),
-        local_path: payload.local_path.trim().to_string(),
+        local_path: config::normalize_local_path(&payload.local_path),
         folders: Default::default(),
     };
     let creds = secrets::Credentials {
@@ -136,7 +136,7 @@ pub async fn set_bucket_local_path(eng: Eng<'_>, bucket_id: String, local_path: 
             .iter_mut()
             .find(|b| b.id == bucket_id)
             .ok_or_else(|| crate::i18n::tr(&eng.lang(), "errBucketNotFound", &[]))?;
-        bucket.local_path = local_path.trim().to_string();
+        bucket.local_path = config::normalize_local_path(&local_path);
         config::save(&cfg).map_err(errstr)?;
     }
     // raiz mudou: derruba workers do bucket (espera sair) e invalida baselines

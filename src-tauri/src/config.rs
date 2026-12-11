@@ -137,6 +137,26 @@ pub fn expand_tilde(p: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
+/// Normaliza raiz local vinda do seletor de pastas. Em sistemas ostree
+/// (Kinoite/Silverblue) /home é symlink para /var/home, e o portal retorna
+/// /home/... — que NÃO existe dentro do sandbox Flatpak. Sem isto, o
+/// create_dir_all criaria um /home privado no sandbox e o sync baixaria
+/// "para o nada" (invisível no host, perdido no restart).
+pub fn normalize_local_path(p: &str) -> String {
+    let trimmed = p.trim();
+    let path = expand_tilde(trimmed);
+    if path.exists() {
+        return trimmed.to_string();
+    }
+    if let Some(rest) = path.to_string_lossy().strip_prefix("/home/") {
+        let alt = PathBuf::from("/var/home").join(rest);
+        if alt.exists() {
+            return alt.to_string_lossy().into_owned();
+        }
+    }
+    trimmed.to_string()
+}
+
 /// Pasta especial que representa a raiz inteira do bucket.
 pub const ROOT: &str = ".";
 
@@ -154,7 +174,7 @@ pub fn bucket_root(cfg: &AppConfig, bucket: &Bucket) -> PathBuf {
     if bucket.local_path.trim().is_empty() {
         expand_tilde(&cfg.local_root).join(sanitize_name(&bucket.name))
     } else {
-        expand_tilde(bucket.local_path.trim())
+        expand_tilde(&normalize_local_path(bucket.local_path.trim()))
     }
 }
 
