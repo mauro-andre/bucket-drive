@@ -50,6 +50,45 @@ toolbox run -c bucket-drive cargo build --release --manifest-path src-tauri/Carg
 - Autostart no login: `~/.config/autostart/bucket-drive.desktop`;
 - Single-instance: segunda chamada foca a janela existente.
 
+## Instalar em qualquer computador (GHCR)
+
+O app é publicado como imagem OCI no **GHCR** (`ghcr.io/mauro-andre/bucket-drive`),
+com um index no **GitHub Pages** deste repo. Requer Flatpak e o runtime GNOME
+(vindo do Flathub). Arquitetura: x86_64.
+
+```bash
+# runtime (se ainda não tiver o remote flathub):
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+# remote do Bucket Drive + instalação:
+flatpak remote-add --user --if-not-exists --no-gpg-verify bucket-drive \
+  oci+https://mauro-andre.github.io/bucket-drive
+flatpak install --user bucket-drive io.github.mauro_andre.bucket-drive
+
+# atualizar:
+flatpak update --user io.github.mauro_andre.bucket-drive
+```
+
+Ou um clique: baixe o `.flatpakref` em
+<https://mauro-andre.github.io/bucket-drive/> e abra-o.
+
+Cada máquina tem seu próprio config/keyring: cadastre o bucket pela UI em cada
+uma; cada máquina sincroniza a pasta local dela.
+
+## Publicar uma release (GHCR, sem Actions)
+
+```bash
+cp .env.example .env   # preencha GITHUB_USERNAME e GITHUB_TOKEN (write:packages)
+chmod 600 .env         # e nunca commite .env
+./scripts/publish-ghcr.sh            # build + export OCI + push GHCR + index no Pages
+./scripts/publish-ghcr.sh --skip-build   # reaproveita o build local existente
+```
+
+Setup único no GitHub: **Settings → Pages → source: branch `main`, pasta `/docs`**;
+após o primeiro push, torne o package **público** (Packages → bucket-drive →
+Package settings → Change visibility), senão outros computadores não conseguem puxar.
+O script tenta fazer isso via API e avisa se precisar do passo manual.
+
 ## Flatpak / Flathub
 
 Manifesto em `packaging/flatpak/io.github.mauro_andre.bucket-drive.yml`
