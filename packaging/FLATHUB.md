@@ -61,7 +61,30 @@ flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo <repo-ostree
 6. Build oficial roda no infra do Flathub; app aparece em flathub.org e nos
    clients (Discover/GNOME Software).
 
-## 4. Manutenção
+## 4. Quirks de sandbox (justificativas para o review)
+
+- **Config/state em `$HOME` fixos** (`~/.config/bucket-drive`, `~/.local/state/bucket-drive`):
+  o Flatpak redireciona `XDG_*` para `.var/app/<id>/`; o estado do sync (baselines,
+  locks do bisync) precisa ser único entre métodos de instalação (toolbox/release/
+  flatpak), senão baselines divergentes conflitam. `--filesystem=home` cobre.
+- **Keyring**: `oo7::Keyring::host()` força o Secret Service do host (oo7 auto-escolhe
+  file backend em sandbox); `--talk-name=org.freedesktop.secrets` cobre. Credenciais
+  compartilhadas entre instalações, nunca em disco/argv.
+- **Mounts FUSE no host**: o mount namespace do sandbox não propaga mounts para o
+  host (pasta "vazia" no Dolphin). `flatpak-spawn --host` + `--talk-name=org.freedesktop.Flatpak`.
+  O rclone usado é o **empacotado**, pelo caminho host-side do install
+  (`~/.local/share/flatpak/app/<id>/current/active/files/bin/rclone` ou
+  `/var/lib/flatpak/...`), validado via `flatpak-spawn --host test -f` (o install dir
+  é mascarado dentro do sandbox). Sem dependência de rclone na máquina.
+- **Tray**: runtime GNOME não traz libappindicator; chain Ayatana da fonte
+  (ido/indicator/appindicator, cmake) + libdbusmenu/intltool/dbus-glib (autotools,
+  patches mínimos pinados). `--own-name=org.kde.*` (nome SNI inclui PID; wildcard
+  de segmento inteiro é o único válido).
+- **rclone pré-compilado**: artefato oficial upstream MIT pinado por sha256 (mesmo
+  do script oficial de instalação); build Go offline exigiria vendor de centenas
+  de módulos. Alternativa se o review recusar: build da fonte com extensão golang.
+
+## 5. Manutenção
 
 - Novo release: bump `version` no tauri.conf + metainfo `<release>`, regenerar
   sources se Cargo.lock/package-lock mudarem, pinar novo commit, PR no repo
