@@ -148,7 +148,6 @@ impl Engine {
     }
 
     pub fn start(self: &Arc<Self>) {
-        log::info!("engine.start(): iniciando poll/watcher/reconcile");
         // poll global
         let eng = Arc::clone(self);
         let mut stop = self.global_stop.subscribe();
@@ -328,7 +327,6 @@ impl Engine {
     /// Reconcilia processos com a config: start/stop/restart por pasta.
     pub fn reconcile(self: &Arc<Self>) {
         let cfg = self.cfg_snapshot();
-        log::info!("reconcile: {} buckets, desired entries sendo computadas", cfg.buckets.len());
         let mut desired: HashMap<String, (Bucket, String, FolderMode, FolderScope)> = HashMap::new();
         for b in &cfg.buckets {
             for (f, s) in &b.folders {
@@ -407,7 +405,6 @@ impl Engine {
         }
 
         self.update_watches(&cfg, &desired);
-        log::info!("reconcile: {} workers desejados, {} vivos", desired.len(), self.workers.lock().unwrap().len());
         self.emit_statuses();
     }
 
@@ -560,7 +557,6 @@ async fn sync_worker(
     my_stop: watch::Sender<bool>,
 ) {
     let mut pending = true; // catch-up inicial
-    log::info!("sync_worker {key}: vivo (pending={pending})");
     loop {
         if !pending {
             tokio::select! {
@@ -703,13 +699,10 @@ async fn mount_worker(
         let cfg = eng.cfg_snapshot();
         let local = config::local_folder(&cfg, &bucket, &folder);
 
-        // pasta local sumiu (renomeada/movida) com raiz do bucket existente:
-        // não recria pasta fantasma nem monta duplicado — erro acionável
-        if !local.exists() && folder != config::ROOT && config::bucket_root(&cfg, &bucket).exists() {
-            let msg = crate::i18n::tr(&cfg.language, "errMissingLocal", &[("path", &local.display().to_string())]);
-            eng.set_status(&key, &bucket, &folder, FolderMode::Mount, "error", None, Some(msg.clone()));
-            eng.notify_error(&key, &crate::i18n::tr(&eng.lang(), "notifMountErrTitle", &[]), &format!("{}/{}: {}", bucket.name, folder, msg.chars().take(200).collect::<String>()));
-            break;
+        // primeira montagem: a pasta local ainda não existe → cria (vazia).
+        // (rename de raiz local em mount é não-destrutivo: sem propagação de deleções)
+        if !local.exists() {
+            let _ = std::fs::create_dir_all(&local);
         }
 
         // sobra de mount anterior (crash/versão antiga): desmonta dos dois lados

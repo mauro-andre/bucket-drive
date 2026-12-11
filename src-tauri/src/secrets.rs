@@ -49,7 +49,7 @@ fn file_save_all(map: &HashMap<String, Credentials>) -> anyhow::Result<()> {
 
 /// Decide o backend uma vez no startup.
 pub async fn init() {
-    let ok = match oo7::Keyring::new().await {
+    let ok = match oo7::Keyring::host().await {
         Ok(k) => k.unlock().await.is_ok(),
         Err(e) => {
             log::warn!("Secret Service indisponível ({e}); usando arquivo protegido 0600");
@@ -67,7 +67,7 @@ fn use_keyring() -> bool {
 pub async fn store(bucket_id: &str, creds: &Credentials) -> anyhow::Result<()> {
     let json = serde_json::to_vec(creds)?;
     if use_keyring() {
-        let keyring = oo7::Keyring::new().await?;
+        let keyring = oo7::Keyring::host().await?;
         keyring.unlock().await?;
         keyring
             .create_item(
@@ -87,7 +87,7 @@ pub async fn store(bucket_id: &str, creds: &Credentials) -> anyhow::Result<()> {
 
 pub async fn load(bucket_id: &str) -> anyhow::Result<Credentials> {
     if use_keyring() {
-        let keyring = oo7::Keyring::new().await?;
+        let keyring = oo7::Keyring::host().await?;
         keyring.unlock().await?;
         let items = keyring.search_items(&attrs(bucket_id)).await?;
         let item = items
@@ -106,7 +106,7 @@ pub async fn load(bucket_id: &str) -> anyhow::Result<Credentials> {
 
 pub async fn delete(bucket_id: &str) -> anyhow::Result<()> {
     if use_keyring() {
-        let keyring = oo7::Keyring::new().await?;
+        let keyring = oo7::Keyring::host().await?;
         keyring.unlock().await?;
         keyring.delete(&attrs(bucket_id)).await?;
     } else {
