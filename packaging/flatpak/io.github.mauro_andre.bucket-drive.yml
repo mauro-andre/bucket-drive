@@ -141,7 +141,7 @@ modules:
     build-commands:
       - npm ci --offline
       - npm run build
-      - cargo build --release --offline --manifest-path src-tauri/Cargo.toml
+      - cargo build --release --offline --features custom-protocol --manifest-path src-tauri/Cargo.toml
       - install -Dm755 src-tauri/target/release/bucket-drive /app/bin/bucket-drive
       - install -Dm644 packaging/io.github.mauro_andre.bucket-drive.desktop /app/share/applications/io.github.mauro_andre.bucket-drive.desktop
       - install -Dm644 packaging/io.github.mauro_andre.bucket-drive.metainfo.xml /app/share/metainfo/io.github.mauro_andre.bucket-drive.metainfo.xml

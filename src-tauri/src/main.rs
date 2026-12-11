@@ -21,7 +21,6 @@ fn main() {
                 let _ = w.show();
                 let _ = w.unminimize();
                 let _ = w.set_focus();
-                let _ = w.set_always_on_top(true); // TEMP diagnóstico de rendering
             }
         }))
         .plugin(tauri_plugin_notification::init())
@@ -42,13 +41,6 @@ fn main() {
 
             // fechar a janela esconde (app vive na tray); sair só pelo menu
             if let Some(win) = app.get_webview_window("main") {
-                log::error!("WEBVIEW-URL-inicial: {:?}", win.url());
-                let w2 = win.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                    log::error!("WEBVIEW-URL-5s: {:?}", w2.url());
-                    let _ = w2.eval("window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke('probe',{msg:'eval-ok url:'+location.href}) : (document.title='NOINTERNALS')");
-                });
                 let w = win.clone();
                 win.on_window_event(move |ev| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
@@ -91,7 +83,6 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            commands::probe,
             commands::get_rclone_info,
             commands::get_config,
             commands::save_settings,

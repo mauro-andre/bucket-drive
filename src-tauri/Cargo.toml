@@ -27,6 +27,11 @@ libc = "0.2"
 log = "0.4"
 env_logger = "0.11"
 
+[features]
+# obrigatório em build release: embute os assets do frontend (sem ela, tauri
+# entra em modo dev e carrega devUrl → tela branca / connection refused)
+custom-protocol = ["tauri/custom-protocol"]
+
 [profile.release]
 strip = true
 lto = true
