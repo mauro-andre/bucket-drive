@@ -1,0 +1,9 @@
+[Flatpak Ref]
+Title=Bucket Drive
+Name=io.github.mauro_andre.bucket-drive
+Branch=stable
+Url=oci+https://mauro-andre.github.io/bucket-drive
+IsRuntime=false
+SuggestRemoteName=bucket-drive
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+GPGVerify=false

@@ -1,0 +1,22 @@
+{
+  "Registry": "https://ghcr.io",
+  "Results": [
+    {
+      "Name": "mauro-andre/bucket-drive",
+      "Images": [
+        {
+          "Tags": [
+            "0.0.1",
+            "stable-x86_64"
+          ],
+          "Digest": "sha256:65de846634198341a8132f4ebfdfaac231cbac6a4690886f3afc96f364c5c743",
+          "MediaType": "application/vnd.oci.image.manifest.v1+json",
+          "OS": "linux",
+          "Architecture": "amd64",
+          "Labels": {}
+        }
+      ],
+      "Lists": []
+    }
+  ]
+}

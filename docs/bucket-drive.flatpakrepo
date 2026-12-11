@@ -1,0 +1,5 @@
+[Flatpak Repo]
+Title=Bucket Drive
+Url=oci+https://mauro-andre.github.io/bucket-drive
+Comment=Sync de pastas locais com buckets S3 via rclone (tray)
+GPGVerify=false
