@@ -21,6 +21,7 @@ fn main() {
                 let _ = w.show();
                 let _ = w.unminimize();
                 let _ = w.set_focus();
+                let _ = w.set_always_on_top(true); // TEMP diagnóstico de rendering
             }
         }))
         .plugin(tauri_plugin_notification::init())
@@ -41,6 +42,9 @@ fn main() {
 
             // fechar a janela esconde (app vive na tray); sair só pelo menu
             if let Some(win) = app.get_webview_window("main") {
+                win.on_page_load(|_w, payload| {
+                    log::error!("PAGELOAD: url={} event={:?}", payload.url(), payload.event());
+                });
                 let w = win.clone();
                 win.on_window_event(move |ev| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
