@@ -42,6 +42,13 @@ fn main() {
 
             // fechar a janela esconde (app vive na tray); sair só pelo menu
             if let Some(win) = app.get_webview_window("main") {
+                log::error!("WEBVIEW-URL-inicial: {:?}", win.url());
+                let w2 = win.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    log::error!("WEBVIEW-URL-5s: {:?}", w2.url());
+                    let _ = w2.eval("window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke('probe',{msg:'eval-ok url:'+location.href}) : (document.title='NOINTERNALS')");
+                });
                 win.on_page_load(|_w, payload| {
                     log::error!("PAGELOAD: url={} event={:?}", payload.url(), payload.event());
                 });
