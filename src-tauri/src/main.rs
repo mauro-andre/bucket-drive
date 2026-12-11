@@ -49,9 +49,6 @@ fn main() {
                     log::error!("WEBVIEW-URL-5s: {:?}", w2.url());
                     let _ = w2.eval("window.__TAURI_INTERNALS__ ? window.__TAURI_INTERNALS__.invoke('probe',{msg:'eval-ok url:'+location.href}) : (document.title='NOINTERNALS')");
                 });
-                win.on_page_load(|_w, payload| {
-                    log::error!("PAGELOAD: url={} event={:?}", payload.url(), payload.event());
-                });
                 let w = win.clone();
                 win.on_window_event(move |ev| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = ev {

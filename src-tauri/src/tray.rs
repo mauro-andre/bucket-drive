@@ -35,9 +35,10 @@ pub fn build(app: &AppHandle, lang: &str) -> tauri::Result<()> {
     // Usa dir compartilhado via --filesystem=home.
     let icon_dir = crate::config::state_dir().join("tray-icons");
     let _ = std::fs::create_dir_all(&icon_dir);
-    let _tray: TrayIcon = TrayIconBuilder::with_id("main")
+    let builder: TrayIconBuilder<tauri::Wry> = TrayIconBuilder::with_id("main");
+    let _tray: TrayIcon = builder
         .icon(icon)
-        .with_temp_dir_path(icon_dir)
+        .temp_dir_path(icon_dir)
         .tooltip(format!("Bucket Drive — {}", tr(lang, "stateIdle", &[])))
         .menu(&menu)
         .show_menu_on_left_click(true)
