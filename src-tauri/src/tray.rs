@@ -2,7 +2,7 @@ use crate::engine::FolderStatus;
 use crate::i18n::tr;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuBuilder, MenuItem, PredefinedMenuItem};
-use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
 pub struct TrayState {
@@ -10,6 +10,28 @@ pub struct TrayState {
     pub pause_item: MenuItem<tauri::Wry>,
     pub openfolder_item: MenuItem<tauri::Wry>,
     pub quit_item: MenuItem<tauri::Wry>,
+}
+
+pub fn show_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+// clique esquerdo na tray: abre; clicando de novo com a janela visível, esconde.
+// como no popout do calendário do DMS, sem precisar do menu de contexto.
+pub fn toggle_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        if w.is_visible().unwrap_or(false) {
+            let _ = w.hide();
+        } else {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+    }
 }
 
 pub fn build(app: &AppHandle, lang: &str) -> tauri::Result<()> {
@@ -30,18 +52,25 @@ pub fn build(app: &AppHandle, lang: &str) -> tauri::Result<()> {
     });
 
     let icon = Image::from_bytes(include_bytes!("../icons/tray-idle.png"))?;
-    // o tray-icon grava o PNG num temp dir e aponta o theme path do SNI para ele;
-    // em sandbox o /tmp é privado e o KDE do host não lê → ícone invisível.
-    // Usa dir compartilhado via --filesystem=home.
-    let icon_dir = crate::config::state_dir().join("tray-icons");
-    let _ = std::fs::create_dir_all(&icon_dir);
-    let builder: TrayIconBuilder<tauri::Wry> = TrayIconBuilder::with_id("main");
+    // backend KSNI (StatusNotifierItem via D-Bus): clique esquerdo chama Activate,
+    // que o Tauri entrega como TrayIconEvent::Click; clique direito abre o menu.
+    let builder: TrayIconBuilder<tauri::Wry> = TrayIconBuilder::with_id("bucket-drive");
     let _tray: TrayIcon = builder
         .icon(icon)
-        .temp_dir_path(icon_dir)
+        .title("Bucket Drive")
         .tooltip(format!("Bucket Drive — {}", tr(lang, "stateIdle", &[])))
         .menu(&menu)
-        .show_menu_on_left_click(true)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                toggle_main_window(tray.app_handle());
+            }
+        })
         .build(app)?;
     Ok(())
 }
@@ -64,12 +93,11 @@ pub fn update(app: &AppHandle, statuses: &[FolderStatus], paused: bool, lang: &s
     let openfolder_text = tr(lang, "trayOpenFolder", &[]);
     let quit_text = tr(lang, "trayQuit", &[]);
 
-    // GTK/libappindicator NÃO é thread-safe: todas as chamadas de tray rodam
-    // serializadas na main thread via run_on_main_thread (evita corrida de
-    // Rc/RefCell entre workers e reentrância durante dispatch do menu).
+    // serializa as atualizações na main thread para manter a ordem de
+    // ícone/menu consistente entre os workers do engine.
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if let Some(tray) = app2.tray_by_id("main") {
+        if let Some(tray) = app2.tray_by_id("bucket-drive") {
             if let Ok(img) = Image::from_bytes(icon_bytes) {
                 let _ = tray.set_icon(Some(img));
             }

@@ -6,7 +6,8 @@ Nextcloud, sem encryption: arquivos legíveis no bucket, estrutura de pastas nor
 
 ## UX
 
-- Vive na system tray (SNI/appindicator — KDE nativo). Ícone com status: idle / syncing / erro / pausado.
+- Vive na system tray (StatusNotifierItem via KSNI). Clique esquerdo abre/fecha a janela
+  (como o calendário do DMS); clique direito abre o menu. Ícone com status: idle / syncing / erro / pausado.
 - Múltiplos buckets S3-compatible (AWS, Hetzner, DO, MinIO…).
 - Navegador de pastas do bucket (`rclone lsf`) com **checkbox por pasta** e **modo por pasta**:
   - **Sync completo** — `rclone bisync` bidirecional, cópia local offline, watcher inotify + poll remoto.
@@ -28,6 +29,8 @@ Host imutável: nada de `rpm-ostree`. Toolchain vive no toolbox `bucket-drive` (
 # dependências de build já instaladas dentro do toolbox:
 # webkit2gtk4.1-devel libappindicator-gtk3-devel openssl-devel librsvg2-devel
 # gcc gcc-c++ make pkgconf nodejs npm rust cargo flatpak-builder
+# (a tray em si usa KSNI via D-Bus puro em Rust; libappindicator fica só como
+# feature herdada do tauri/tray-icon e não é carregada em runtime)
 
 # rclone no host (script oficial instala em /usr/local/bin, gravável no ostree;
 # ou extraia o RPM oficial para ~/.local/bin):

@@ -161,7 +161,7 @@ async function invoke(cmd: string, args: any): Promise<any> {
     case "plugin:dialog|open":
       return "/var/home/mauro/Documentos";
     case "plugin:app|version":
-      return "0.0.2";
+      return "0.0.3";
     default:
       console.warn("[mock] comando não mockado:", cmd);
       return null;

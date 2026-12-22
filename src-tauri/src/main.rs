@@ -16,12 +16,8 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            // segunda chamada (login + clique manual): foca a janela existente
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.show();
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
+            // segunda chamada (login + clique manual): mostra/foca a janela existente
+            tray::show_main_window(app);
         }))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -55,10 +51,7 @@ fn main() {
             let engine = app.state::<Arc<engine::Engine>>();
             match ev.id().as_ref() {
                 "open" => {
-                    if let Some(w) = app.get_webview_window("main") {
-                        let _ = w.show();
-                        let _ = w.set_focus();
-                    }
+                    tray::show_main_window(app);
                 }
                 "pause" => {
                     // fora do dispatch do evento da tray: atualizar o ícone

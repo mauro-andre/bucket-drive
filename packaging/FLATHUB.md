@@ -51,7 +51,8 @@ flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo <repo-ostree
      sandbox não propaga mounts); rclone empacotado, sem dependência de host;
    - `--talk-name=org.freedesktop.secrets`: credenciais no keyring;
    - `--share=network`: bisync/lsf falam com S3 de dentro do sandbox;
-   - SNI/Notifications: tray e notificações.
+   - SNI/Notifications: tray via KSNI (D-Bus puro) e notificações;
+   - `--own-name=io.github.mauro_andre.bucket-drive.*`: single-instance.
    - Binário rclone pré-compilado: justificar (artefato oficial upstream MIT,
      pinado por sha256; build Go offline exigiria vendor de centenas de módulos).
      Se o review recusar: alternativa é build Go da fonte com extensão golang
@@ -76,10 +77,10 @@ flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo <repo-ostree
   (`~/.local/share/flatpak/app/<id>/current/active/files/bin/rclone` ou
   `/var/lib/flatpak/...`), validado via `flatpak-spawn --host test -f` (o install dir
   é mascarado dentro do sandbox). Sem dependência de rclone na máquina.
-- **Tray**: runtime GNOME não traz libappindicator; chain Ayatana da fonte
-  (ido/indicator/appindicator, cmake) + libdbusmenu/intltool/dbus-glib (autotools,
-  patches mínimos pinados). `--own-name=org.kde.*` (nome SNI inclui PID; wildcard
-  de segmento inteiro é o único válido).
+- **Tray**: backend KSNI (StatusNotifierItem via D-Bus puro em Rust, sem
+  libappindicator/GTK no sandbox). Clique esquerdo chama Activate (abre/fecha a
+  janela), clique direito abre o DBusMenu. Em Flatpak o ksni registra o item pelo
+  nome único da conexão (sem `--own-name=org.kde.*`).
 - **rclone pré-compilado**: artefato oficial upstream MIT pinado por sha256 (mesmo
   do script oficial de instalação); build Go offline exigiria vendor de centenas
   de módulos. Alternativa se o review recusar: build da fonte com extensão golang.

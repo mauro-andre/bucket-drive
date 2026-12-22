@@ -17,7 +17,7 @@
 │  rclone.rs    — wrapper (lsf / bisync / mount)     │
 │  secrets.rs   — keyring (oo7 → Secret Service)     │
 │  config.rs    — config.json (fonte da verdade)     │
-│  tray.rs      — SNI/appindicator, menu, ícones     │
+│  tray.rs      — SNI/KSNI, clique, menu, ícones     │
 └───────────────▲────────────────────────────────────┘
                 │ processos filhos (env vars RCLONE_CONFIG_*)
 ┌───────────────┴────────────────────────────────────┐
@@ -60,9 +60,12 @@
    Stop = SIGTERM (rclone desmonta limpo) → timeout 10s → SIGKILL + `fusermount3 -u`.
    Pause NÃO desmonta (pause = para de sincronizar, acesso continua).
 
-5. **Tray SNI** (appindicator — KDE nativo). Ícone agregado: erro > pausado >
-   sincronizando > idle. Menu: abrir config, pausar/retomar, abrir pasta local, sair.
+5. **Tray SNI** (KSNI via D-Bus, `ItemIsMenu=false`). Clique esquerdo abre/fecha a
+   janela (Activate); clique direito abre o menu: abrir config, pausar/retomar, abrir
+   pasta local, sair. Ícone agregado: erro > pausado > sincronizando > idle.
    Fechar a janela esconde; sair só pelo menu (shutdown desmonta tudo antes).
+   UI responsiva: sidebar + tabela em `>=1280px`; chips de buckets + cartões compactos
+   em janelas estreitas (meia tela/coluna do niri).
 
 6. **Layout local:** `<localRoot>/<nome-do-bucket>/<pasta>` (padrão `~/BucketDrive`).
 

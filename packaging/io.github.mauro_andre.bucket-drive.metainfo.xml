@@ -26,7 +26,8 @@
       <li>Navigable folder tree with per-node scope (this folder only, or with subfolders), bulk actions and size column</li>
       <li>Near-real-time local watcher plus configurable remote polling</li>
       <li>Multiple buckets, credentials stored in the system keyring</li>
-      <li>Tray icon with live status, notifications for conflicts and errors</li>
+      <li>Tray icon with live status, notifications for conflicts and errors; left click toggles the window, right click opens the menu</li>
+      <li>Responsive interface: works both wide and in a half-screen column, with a compact folder row layout</li>
     </ul>
     <p xml:lang="pt_BR">Recursos:</p>
     <ul xml:lang="pt_BR">
@@ -34,7 +35,8 @@
       <li>Árvore de pastas navegável com escopo por nó (só esta pasta, ou com subpastas), ações em lote e coluna de tamanho</li>
       <li>Watcher local quasi-tempo real mais poll remoto configurável</li>
       <li>Múltiplos buckets, credenciais no keyring do sistema</li>
-      <li>Ícone de tray com status ao vivo, notificações de conflitos e erros</li>
+      <li>Ícone de tray com status ao vivo, notificações de conflitos e erros; clique esquerdo abre/fecha a janela, clique direito abre o menu</li>
+      <li>Interface responsiva: funciona tanto em janela larga quanto em meia tela, com linhas compactas na árvore de pastas</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.mauro_andre.bucket-drive.desktop</launchable>
@@ -44,6 +46,12 @@
   <developer_name>Mauro Andre</developer_name>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.0.3" date="2026-12-22">
+      <description>
+        <p>Tray migrated to KSNI: left click toggles the window (open/close), right click opens the menu. Responsive layout for half-screen windows, with compact folder cards and bucket chips on narrow widths.</p>
+        <p xml:lang="pt_BR">Tray migrada para KSNI: clique esquerdo abre/fecha a janela, clique direito abre o menu. Layout responsivo para meia tela, com cartões compactos de pastas e chips de buckets em janelas estreitas.</p>
+      </description>
+    </release>
     <release version="0.0.2" date="2026-12-11">
       <description>
         <p>Fix: local root paths returned as /home/... by the folder picker are normalized to /var/home/... inside the Flatpak sandbox on ostree systems (sync previously downloaded into a private sandbox path). App version now shown in Settings.</p>

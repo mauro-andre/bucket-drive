@@ -1,6 +1,6 @@
 [package]
 name = "bucket-drive"
-version = "0.0.2"
+version = "0.0.3"
 description = "Tray app que sincroniza pastas locais com buckets S3 via rclone"
 authors = ["mauro"]
 edition = "2021"
@@ -10,7 +10,7 @@ rust-version = "1.77.2"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "linux-ksni"] }
 tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
