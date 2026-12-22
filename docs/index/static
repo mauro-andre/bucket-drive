@@ -6,19 +6,19 @@
       "Images": [
         {
           "Tags": [
-            "0.0.2",
+            "0.0.3",
             "stable-x86_64",
             "stable"
           ],
-          "Digest": "sha256:b1ebc459005f96eaba4bea6ed57dc739a6fd2e1c99e0055ab177ce4222e2da77",
+          "Digest": "sha256:053bab30f10a120af73aa93662988545053e417ddd5a5c1625e648c5f74479bd",
           "MediaType": "application/vnd.oci.image.manifest.v1+json",
           "OS": "linux",
           "Architecture": "amd64",
           "Labels": {
             "org.flatpak.ref": "app/io.github.mauro_andre.bucket-drive/x86_64/stable",
-            "org.flatpak.metadata": "[Application]\nname=io.github.mauro_andre.bucket-drive\nruntime=org.gnome.Platform/x86_64/50\nsdk=org.gnome.Sdk/x86_64/50\ncommand=bucket-drive\n\n[Context]\nshared=ipc;network;\nsockets=fallback-x11;wayland;\ndevices=dri;\nfilesystems=home;\n\n[Session Bus Policy]\norg.freedesktop.Flatpak=talk\norg.freedesktop.Notifications=talk\norg.kde.*=own\norg.kde.StatusNotifierWatcher=talk\nio.github.mauro_andre.bucket-drive.*=own\norg.freedesktop.secrets=talk\n\n[Extension io.github.mauro_andre.bucket_drive.Debug]\ndirectory=lib/debug\nautodelete=true\nno-autodownload=true\n\n[Build]\nbuilt-extensions=io.github.mauro_andre.bucket_drive.Debug;",
-            "org.flatpak.installed-size": "92979038",
-            "org.flatpak.download-size": "32726093"
+            "org.flatpak.metadata": "[Application]\nname=io.github.mauro_andre.bucket-drive\nruntime=org.gnome.Platform/x86_64/50\nsdk=org.gnome.Sdk/x86_64/50\ncommand=bucket-drive\n\n[Context]\nshared=ipc;network;\nsockets=fallback-x11;wayland;\ndevices=dri;\nfilesystems=home;\n\n[Session Bus Policy]\norg.freedesktop.Flatpak=talk\norg.freedesktop.Notifications=talk\norg.kde.StatusNotifierWatcher=talk\nio.github.mauro_andre.bucket-drive.*=own\norg.freedesktop.secrets=talk",
+            "org.flatpak.installed-size": "89499536",
+            "org.flatpak.download-size": "31772741"
           }
         }
       ],
