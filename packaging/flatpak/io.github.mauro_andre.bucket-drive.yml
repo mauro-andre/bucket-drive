@@ -63,6 +63,6 @@ modules:
     sources:
       - type: git
         url: https://github.com/mauro-andre/bucket-drive.git
-        commit: 606bc36b39d73e099b9c88be490ad107a0a2c9fd
+        commit: 551cac82a82c1306f2bb1d82ac8fe9121c46aec5
       - cargo-sources.json
       - npm-sources.json
